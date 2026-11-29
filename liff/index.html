@@ -140,6 +140,27 @@
             <button type="button" class="chip" onclick="quickOt(3)">3 ชม.</button>
           </div>
 
+          <div style="margin:8px 0;">
+            <button type="button" id="btnAddOtSlot" class="chip" style="background:#eff6ff; color:#1e40af; border-color:#bfdbfe; font-weight:600;" onclick="toggleOtSlot2(true)">➕ เพิ่มช่วงเวลา (เช่น OT เช้า + เย็น)</button>
+          </div>
+
+          <div id="otSlot2Wrap" class="hidden" style="padding:10px 12px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; margin-bottom:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <span style="font-size:13px; font-weight:600; color:#1e3a8a;">⏰ ช่วงเวลาที่ 2 (ในวันเดียวกัน)</span>
+              <button type="button" style="border:none; background:none; color:#dc2626; font-size:12.5px; font-weight:600; cursor:pointer;" onclick="toggleOtSlot2(false)">✕ ลบช่วงนี้</button>
+            </div>
+            <div class="row-2" style="margin-bottom:0;">
+              <div class="field" style="margin-bottom:0;">
+                <label class="label" for="otStart2">เริ่ม</label>
+                <input type="time" id="otStart2" class="input" value="06:00" />
+              </div>
+              <div class="field" style="margin-bottom:0;">
+                <label class="label" for="otEnd2">ถึง</label>
+                <input type="time" id="otEnd2" class="input" value="08:00" />
+              </div>
+            </div>
+          </div>
+
           <div id="otTotal" class="ot-total">รวม <b>2 ชม.</b></div>
 
           <div class="field">

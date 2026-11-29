@@ -195,7 +195,7 @@ function bindForm() {
   $('leaveFile').addEventListener('change', onFileChange);
   $('laterCertInput').addEventListener('change', onLaterCertSelected);
 
-  ['otStart', 'otEnd'].forEach(id => $(id).addEventListener('change', updateOtTotal));
+  ['otStart', 'otEnd', 'otStart2', 'otEnd2'].forEach(id => { if ($(id)) $(id).addEventListener('change', updateOtTotal); });
   document.querySelectorAll('input[name="histFilter"]').forEach(r => r.addEventListener('change', renderHistory));
   updateOtTotal();
 }
@@ -482,13 +482,34 @@ async function onLaterCertSelected() {
 }
 
 /* ================= OT Form ================= */
-function updateOtTotal() {
-  const s = $('otStart').value, e = $('otEnd').value;
-  if (!s || !e) return;
+let OT_SLOT2_OPEN = false;
+
+function calcSlotMins(s, e) {
+  if (!s || !e) return 0;
   const [sh, sm] = s.split(':').map(Number), [eh, em] = e.split(':').map(Number);
   let diff = (eh * 60 + em) - (sh * 60 + sm);
   if (diff <= 0) diff += 1440;
-  $('otTotal').innerHTML = `รวม <b>${esc(minsToText(diff))}</b>${e <= s ? ' <span class="hint">(ข้ามเที่ยงคืน)</span>' : ''}`;
+  return diff;
+}
+
+function toggleOtSlot2(show) {
+  OT_SLOT2_OPEN = !!show;
+  $('otSlot2Wrap').classList.toggle('hidden', !OT_SLOT2_OPEN);
+  $('btnAddOtSlot').classList.toggle('hidden', OT_SLOT2_OPEN);
+  updateOtTotal();
+}
+
+function updateOtTotal() {
+  const s = $('otStart').value, e = $('otEnd').value;
+  if (!s || !e) return;
+  const diff1 = calcSlotMins(s, e);
+  if (OT_SLOT2_OPEN) {
+    const s2 = $('otStart2').value, e2 = $('otEnd2').value;
+    const diff2 = calcSlotMins(s2, e2);
+    $('otTotal').innerHTML = `ช่วงที่ 1: ${esc(minsToText(diff1))} + ช่วงที่ 2: ${esc(minsToText(diff2))} = <b>รวม ${esc(minsToText(diff1 + diff2))}</b>`;
+  } else {
+    $('otTotal').innerHTML = `รวม <b>${esc(minsToText(diff1))}</b>${e <= s ? ' <span class="hint">(ข้ามเที่ยงคืน)</span>' : ''}`;
+  }
 }
 
 function quickOt(hours) {
@@ -507,18 +528,36 @@ function renderJobSuggest() {
 async function submitOT(e) {
   e.preventDefault();
   const btn = $('btnSubmitOt');
-  btn.disabled = true; btn.textContent = 'กำลังส่งคำขอ...';
+  const otDate = $('otDate').value;
+  const job = $('otJob').value.trim();
+  const reason = $('otReason').value.trim();
+  const slots = [{ start_time: $('otStart').value, end_time: $('otEnd').value }];
+  if (OT_SLOT2_OPEN) {
+    const s2 = $('otStart2').value, e2 = $('otEnd2').value;
+    if (!s2 || !e2) { toast('กรุณาระบุเวลาช่วงที่ 2 ให้ครบถ้วนครับ', true); return; }
+    slots.push({ start_time: s2, end_time: e2 });
+  }
+
+  btn.disabled = true; btn.textContent = slots.length > 1 ? 'กำลังส่งคำขอ (2 ช่วงเวลา)...' : 'กำลังส่งคำขอ...';
   try {
-    const res = await callApi('liff_submit_ot', {
-      ot_date: $('otDate').value,
-      start_time: $('otStart').value,
-      end_time: $('otEnd').value,
-      job_reference: $('otJob').value.trim(),
-      reason: $('otReason').value.trim()
-    });
+    let lastMsg = '';
+    for (let i = 0; i < slots.length; i++) {
+      const res = await callApi('liff_submit_ot', {
+        ot_date: otDate,
+        start_time: slots[i].start_time,
+        end_time: slots[i].end_time,
+        job_reference: job,
+        reason: reason
+      });
+      lastMsg = res.message;
+    }
     $('otJob').value = '';
     $('otReason').value = '';
-    await sheet({ html: '<div class="success-ico">✅</div>', title: 'ส่งเรียบร้อยแล้ว', body: res.message, confirmText: 'ดูประวัติ', hideCancel: true });
+    toggleOtSlot2(false);
+    const doneMsg = slots.length > 1
+      ? `ส่งคำขอโอทีทั้ง 2 ช่วงเวลา (${slots[0].start_time}–${slots[0].end_time} และ ${slots[1].start_time}–${slots[1].end_time}) เรียบร้อยแล้วครับ`
+      : lastMsg;
+    await sheet({ html: '<div class="success-ico">✅</div>', title: 'ส่งเรียบร้อยแล้ว', body: doneMsg, confirmText: 'ดูประวัติ', hideCancel: true });
     await loadData();
     document.querySelector('input[name="histFilter"][value="ot"]').checked = true;
     renderHistory();
