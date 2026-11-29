@@ -369,6 +369,7 @@
             <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
               <button id="mxModeCompact" class="btn btn-primary btn-sm" onclick="setMatrixMode('compact')">📌 แบบกระชับ</button>
               <button id="mxModeDetailed" class="btn btn-ghost btn-sm" onclick="setMatrixMode('detailed')">📊 แบบละเอียด (เข้า/ออก/OT)</button>
+              <button class="btn btn-soft-blue btn-sm" onclick="downloadAttendanceMatrixExcel()">⬇️ Export Excel</button>
               <button class="btn btn-ghost btn-sm" onclick="loadMatrix()">🔄 รีเฟรชตาราง</button>
             </div>
           </div>
@@ -702,7 +703,8 @@
           <div class="step">
             <div class="step-num">2</div>
             <h4>Export สำหรับ Excel</h4>
-            <p>ดาวน์โหลดไฟล์ <b>Time Clock</b> (15 คอลัมน์ตรง Excel) และไฟล์ <b>สรุปวันลา/โอทีรายคน</b></p>
+            <p>ส่งออกตาราง <b>รายงานเข้า-ออกงาน (4 แถว/คน แบบ Excel เดิมพร้อมสี)</b>, <b>Time Clock</b> และ <b>สรุปวันลา/โอที</b></p>
+            <button class="btn btn-primary" onclick="downloadAttendanceMatrixExcel()">📊 รายงานเข้า-ออกงาน (Excel)</button>
             <button class="btn btn-success" onclick="downloadTimeClock()">⬇️ Time Clock (CSV)</button>
             <button class="btn btn-soft-blue" onclick="downloadLeaveOtSummary()">⬇️ สรุปลา/โอทีรายคน (CSV)</button>
           </div>
@@ -1723,6 +1725,144 @@
       const ym = $('monthPicker').value;
       try { saveCsvFile(await call('adminExportLeaveOtSummaryCsv', ym), `Leave_OT_Summary_${ym}.csv`); toast('ดาวน์โหลดสรุปลา/โอทีแล้ว', 'success'); }
       catch (err) { toast(err.message, 'error'); }
+    }
+
+    async function downloadAttendanceMatrixExcel() {
+      const ym = $('monthPicker').value;
+      try {
+        toast('กำลังสร้างไฟล์ Excel รายงานเข้า-ออกงาน...', 'info');
+        const res = await call('adminGetMonthlyMatrix', ym);
+        if (!res || !res.rows || !res.rows.length) {
+          toast('ยังไม่มีข้อมูลรายวันของเดือนนี้ครับ', 'error');
+          return;
+        }
+        const days = res.dayHeaders || [];
+        const totalCols = days.length + 4;
+        const leaveCodeOf = c => {
+          const lt = String(c.leave_type || c.leaveTag || '');
+          if (lt.indexOf('อบรม') !== -1) return { code: 'อบรม', bg: '#c2b280' };
+          if (lt.indexOf('ป่วย') !== -1) return { code: 'ST', bg: '#f6b26b' };
+          if (lt.indexOf('กิจ') !== -1) return { code: 'BL', bg: '#93e62e' };
+          if (lt.indexOf('พักร้อน') !== -1) return { code: 'VL', bg: '#a2f5d8' };
+          return { code: 'LA', bg: '#bae6fd' };
+        };
+
+        const thDays = days.map(d => `<th style="width:46px; background:#f8fafc; font-weight:700;">${d.day}<br><span style="font-size:10px; font-weight:400; color:#475569;">${esc(d.dow)}</span></th>`).join('');
+        const bodyRows = res.rows.map(r => {
+          let sumHrs = 0, sumOt = 0, sumLate = 0;
+          const row1 = [], row2 = [], row3 = [], row4 = [];
+
+          r.cells.forEach(c => {
+            const hrsDay = Math.round(((Number(c.work_minutes || 0) / 60) + Number(c.leave_hours || 0)) * 100) / 100;
+            sumHrs += hrsDay;
+            sumOt += Number(c.ot_paid_hours || 0);
+            sumLate += Number(c.late_min || 0);
+
+            const isOff = (c.type === 'holiday' || c.type === 'sunday');
+            const isUp = (c.type === 'upcoming' || c.type === 'empty');
+            const isFullLeave = ((c.type === 'leave' || c.type === 'training') && !c.first_in && !c.last_out);
+            const isFullAbsent = (c.type === 'absent' && !c.first_in && !c.last_out);
+
+            if (isOff) {
+              const offTxt = c.type === 'holiday' ? 'นักขัตฯ' : 'OFF';
+              const tdOff = `<td style="background:#d9ead3; color:#166534;">${offTxt}</td>`;
+              row1.push(tdOff); row2.push(tdOff); row3.push(tdOff); row4.push(tdOff);
+              return;
+            }
+            if (isUp) {
+              const tdE = `<td style="background:#ffffff; color:#94a3b8;"></td>`;
+              row1.push(tdE); row2.push(tdE); row3.push(tdE); row4.push(tdE);
+              return;
+            }
+            if (isFullAbsent) {
+              row1.push(`<td style="background:#f4cccc; color:#991b1b; font-weight:700;">AT</td>`);
+              row2.push(`<td style="background:#f4cccc; color:#991b1b; font-weight:700;">AT</td>`);
+              row3.push(`<td style="background:#f4cccc; color:#991b1b;">0</td>`);
+              row4.push(`<td style="background:#ef4444; color:#ffffff; font-weight:700;">ขาด</td>`);
+              return;
+            }
+            if (isFullLeave) {
+              const lc = leaveCodeOf(c);
+              row1.push(`<td style="background:${lc.bg}; font-weight:700;">${lc.code}</td>`);
+              row2.push(`<td style="background:${lc.bg}; font-weight:700;">${lc.code}</td>`);
+              row3.push(`<td style="background:#d9ead3;">${hrsDay > 0 ? roundNum(hrsDay) : 8}</td>`);
+              row4.push(`<td style="background:#ffffff;">${c.ot_paid_hours > 0 ? c.ot_paid_hours : (lc.code === 'อบรม' ? 'อบรม' : '')}</td>`);
+              return;
+            }
+
+            // วันทำงานปกติ / มาสาย / ลืมสแกน / นอกสถานที่ / แก้เวลา / ลารายชั่วโมง
+            const inBg = c.late_min > 0 ? '#ffff00' : '#ffffff';
+            const outBg = !c.last_out
+              ? (c.isOffsite ? '#00b0f0' : '#fce5cd')
+              : (c.isOffsite || c.ot_paid_hours > 0 ? '#00b0f0' : (c.isCorrected ? '#f4c7e0' : '#ffffff'));
+            const outTxt = c.last_out || (c.first_in && !c.isOffsite ? 'ขาดออก' : '');
+            const r4Txt = c.ot_paid_hours > 0
+              ? String(c.ot_paid_hours)
+              : (c.leaveTag ? esc(c.leaveTag) : (c.absent_min > 0 ? esc(c.absentTag) : ''));
+
+            row1.push(`<td style="background:${inBg}; mso-number-format:'\\@';">${esc(c.first_in || '')}</td>`);
+            row2.push(`<td style="background:${outBg}; mso-number-format:'\\@';">${esc(outTxt)}</td>`);
+            row3.push(`<td style="background:#d9ead3;">${hrsDay > 0 ? roundNum(hrsDay) : ''}</td>`);
+            row4.push(`<td style="background:#ffffff; font-weight:${c.ot_paid_hours > 0 ? '700' : '400'};">${r4Txt}</td>`);
+          });
+
+          const empLabel = r.nickname && r.nickname !== r.name
+            ? `<b>${esc(r.nickname)}</b><br><span style="font-size:10px; color:#475569;">${esc(r.name)}</span>`
+            : `<b>${esc(r.name)}</b>`;
+          const sumCells = `
+            <td rowspan="4" style="background:#f8fafc; font-weight:700; text-align:right;">${roundNum(sumHrs)}</td>
+            <td rowspan="4" style="background:#f0fdf4; color:#15803d; font-weight:700; text-align:right;">${sumOt > 0 ? roundNum(sumOt) : ''}</td>
+            <td rowspan="4" style="background:#fefce8; color:#854d0e; font-weight:700; text-align:right;">${sumLate > 0 ? Math.round(sumLate) : ''}</td>`;
+
+          return `
+            <tr style="border-top:2px solid #0f172a;">
+              <td rowspan="4" style="background:#e2e8f0; text-align:center; vertical-align:middle; min-width:110px; border-top:2px solid #0f172a; border-bottom:2px solid #0f172a;">${empLabel}</td>
+              ${row1.join('')}${sumCells}
+            </tr>
+            <tr>${row2.join('')}</tr>
+            <tr>${row3.join('')}</tr>
+            <tr style="border-bottom:2px solid #0f172a;">${row4.join('')}</tr>`;
+        }).join('');
+
+        const htmlDoc = `\uFEFF<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="utf-8" />
+<style>
+  body { font-family: Tahoma, 'Sarabun', Arial, sans-serif; font-size: 11px; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #94a3b8; padding: 3px 4px; text-align: center; vertical-align: middle; }
+</style></head>
+<body>
+<table>
+  <tr><td colspan="${totalCols}" style="border:none; font-size:16px; font-weight:700; padding:8px 4px; text-align:center;">รายงานบันทึกการเข้า-ออกงาน ประจำเดือน ${esc(ymLabel(ym))}</td></tr>
+  <tr>
+    <th style="background:#e2e8f0; min-width:110px;">พนักงาน</th>
+    ${thDays}
+    <th style="background:#e2e8f0; min-width:52px;">รวม ชม.</th>
+    <th style="background:#dcfce7; min-width:50px;">รวม OT</th>
+    <th style="background:#fef08a; min-width:52px;">สาย (น.)</th>
+  </tr>
+  ${bodyRows}
+  <tr><td colspan="${totalCols}" style="border:none; padding-top:10px; text-align:left; font-size:11px;">
+    <b>คำอธิบายสัญลักษณ์และสี:</b>
+    &nbsp;<span style="background:#ffff00; padding:1px 6px; border:1px solid #94a3b8;">เหลือง = มาสายเกิน 5 น.</span>
+    &nbsp;<span style="background:#f4c7e0; padding:1px 6px; border:1px solid #94a3b8;">ชมพู = แอดมินแก้เวลา</span>
+    &nbsp;<span style="background:#00b0f0; padding:1px 6px; border:1px solid #94a3b8;">ฟ้า = นอกสถานที่ / OT เย็น</span>
+    &nbsp;<span style="background:#93e62e; padding:1px 6px; border:1px solid #94a3b8;">BL = ลากิจ</span>
+    &nbsp;<span style="background:#f6b26b; padding:1px 6px; border:1px solid #94a3b8;">ST = ลาป่วย</span>
+    &nbsp;<span style="background:#a2f5d8; padding:1px 6px; border:1px solid #94a3b8;">VL = ลาพักร้อน</span>
+    &nbsp;<span style="background:#c2b280; padding:1px 6px; border:1px solid #94a3b8;">อบรม = ลาอบรม</span>
+    &nbsp;<span style="background:#f4cccc; padding:1px 6px; border:1px solid #94a3b8;">AT = ขาดงาน</span>
+    &nbsp;<span style="background:#d9ead3; padding:1px 6px; border:1px solid #94a3b8;">OFF = วันหยุด</span>
+  </td></tr>
+</table>
+</body></html>`;
+
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([htmlDoc], { type: 'application/vnd.ms-excel;charset=utf-8;' }));
+        a.download = `รายงานเข้า-ออกงาน_${ym}.xls`;
+        document.body.appendChild(a); a.click(); a.remove();
+        toast('ดาวน์โหลดไฟล์ Excel รายงานเข้า-ออกงานแล้ว', 'success');
+      } catch (err) { toast(err.message, 'error'); }
     }
 
     async function lockCurrentPeriod() {
