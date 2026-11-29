@@ -218,10 +218,27 @@
     .mx-missed { background: #fed7aa; color: #9a3412; font-weight: 600; }
     .mx-absent { background: #fca5a5; color: #991b1b; font-weight: 700; }
     .mx-leave { background: #bae6fd; color: #075985; font-weight: 600; }
-    .mx-offsite { background: #e9d5ff; color: #6b21a8; font-weight: 600; }
-    .mx-ot { display: block; font-size: 10.5px; color: #047857; font-weight: 700; }
-    .legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; margin-bottom: 12px; }
-    .legend span { padding: 3px 9px; border-radius: 6px; border: 1px solid #cbd5e1; font-weight: 600; }
+    .mx-training { background: #ccfbf1; color: #0f766e; font-weight: 600; }
+    .mx-offsite { background: #dbeafe; color: #1d4ed8; font-weight: 600; }
+    .mx-corrected { background: #fce7f3; color: #9d174d; font-weight: 600; }
+    .mx-ot { display: block; font-size: 10px; color: #047857; font-weight: 700; line-height: 1.2; }
+    .mx-sub { display: block; font-size: 9.5px; font-weight: 600; line-height: 1.2; opacity: .92; white-space: nowrap; }
+    .matrix-tbl.detailed td.mx-cell { padding: 2px; min-width: 54px; vertical-align: top; }
+    .mxd-row { display: block; font-size: 10.5px; line-height: 1.35; border-radius: 3px; padding: 0 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .mxd-in-late { background: #fef08a; color: #854d0e; font-weight: 700; }
+    .mxd-out-corr { background: #fce7f3; color: #9d174d; font-weight: 700; }
+    .mxd-out-off { background: #bfdbfe; color: #1d4ed8; font-weight: 700; }
+    .mxd-out-miss { background: #fed7aa; color: #9a3412; font-weight: 700; }
+    .mxd-meta { display: block; font-size: 9.5px; color: #334155; font-weight: 600; margin-top: 1px; white-space: nowrap; }
+    .mxd-ot { background: #dcfce7; color: #15803d; font-weight: 700; padding: 0 3px; border-radius: 3px; margin-left: 2px; }
+    .mxd-lv { background: #e0f2fe; color: #0369a1; font-weight: 700; padding: 0 3px; border-radius: 3px; margin-left: 2px; }
+    .day-kpi-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 12px; }
+    .day-kpi { background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 8px 6px; text-align: center; }
+    .day-kpi .dk-lbl { font-size: 11px; color: var(--text-2); }
+    .day-kpi .dk-val { font-size: 14px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    @media (max-width: 640px) { .day-kpi-grid { grid-template-columns: repeat(3, 1fr); } }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; margin-bottom: 12px; }
+    .legend span { padding: 3px 8px; border-radius: 6px; border: 1px solid #cbd5e1; font-weight: 600; }
     .subtabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
     .subtab-btn { border: 1px solid var(--border); background: var(--surface); color: var(--text-2); padding: 9px 16px; border-radius: 10px; font-weight: 600; font-size: 13.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .15s; }
     .subtab-btn:hover { border-color: var(--brand); color: var(--brand); }
@@ -347,21 +364,27 @@
           <div class="card-head">
             <div>
               <h3 class="card-title">🗓️ ตารางเวลาทำงานทั้งเดือน (ทุกคน × วันที่ 1–31)</h3>
-              <div class="card-sub">เอาเมาส์ชี้เพื่อดูเวลาเข้า-ออก • คลิกที่ช่องใดก็ได้เพื่อแก้ไขเวลาทันที</div>
+              <div class="card-sub">เอาเมาส์ชี้เพื่อดูสรุปย่อ • คลิกที่ช่องใดก็ได้เพื่อดูรายละเอียดและแก้ไขเวลาจบในหน้าเดียว</div>
             </div>
-            <button class="btn btn-ghost btn-sm" onclick="loadMatrix()">🔄 รีเฟรชตาราง</button>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <button id="mxModeCompact" class="btn btn-primary btn-sm" onclick="setMatrixMode('compact')">📌 แบบกระชับ</button>
+              <button id="mxModeDetailed" class="btn btn-ghost btn-sm" onclick="setMatrixMode('detailed')">📊 แบบละเอียด (เข้า/ออก/OT)</button>
+              <button class="btn btn-ghost btn-sm" onclick="loadMatrix()">🔄 รีเฟรชตาราง</button>
+            </div>
           </div>
           <div class="legend">
             <span class="mx-normal">✓ ปกติ</span>
             <span class="mx-late">สาย (นาที)</span>
             <span class="mx-missed">ลืมสแกน</span>
-            <span class="mx-absent">ขาด</span>
-            <span class="mx-leave">ลา</span>
-            <span class="mx-offsite">นอก/แก้ไข</span>
+            <span class="mx-absent">ขาด (ชม.)</span>
+            <span class="mx-leave">ลา (ชม.)</span>
+            <span class="mx-training">อบรม</span>
+            <span class="mx-offsite">นอก (นอกสถานที่)</span>
+            <span class="mx-corrected">แก้ (แก้เวลา)</span>
             <span class="mx-holiday">นักขัตฯ</span>
             <span class="mx-sunday">หยุด</span>
           </div>
-          <div id="matrixWrap" class="table-wrap" style="max-height:72vh; overflow:auto;"></div>
+          <div id="matrixWrap" class="table-wrap" style="max-height:74vh; overflow:auto;"></div>
         </div>
       </section>
 
@@ -917,24 +940,191 @@
       if (tab === 'settings') { loadEmpDirectory(); loadHolidays(); }
     }
 
+    let MATRIX_DATA = null;
+    let MATRIX_MODE = localStorage.getItem('hs_matrix_mode') || 'compact';
+
+    function setMatrixMode(mode) {
+      MATRIX_MODE = mode;
+      try { localStorage.setItem('hs_matrix_mode', mode); } catch (_) {}
+      const bC = $('mxModeCompact'), bD = $('mxModeDetailed');
+      if (bC && bD) {
+        bC.className = 'btn btn-sm ' + (mode === 'compact' ? 'btn-primary' : 'btn-ghost');
+        bD.className = 'btn btn-sm ' + (mode === 'detailed' ? 'btn-primary' : 'btn-ghost');
+      }
+      if (MATRIX_DATA) renderMatrix();
+    }
+
     async function loadMatrix() {
       try {
         const res = await call('adminGetMonthlyMatrix', $('monthPicker').value);
-        if (!res.rows || !res.rows.length) {
-          $('matrixWrap').innerHTML = emptyState('🗓️', 'ยังไม่มีข้อมูลพนักงานหรือยังไม่ได้คำนวณเดือนนี้');
-          return;
-        }
-        const thDays = res.dayHeaders.map(d => `<th title="${esc(d.holidayName || d.date)}">${d.day}<br><span style="font-weight:400;opacity:.85;">${d.dow}</span></th>`).join('');
-        const body = res.rows.map(r => {
-          const tds = r.cells.map(c => {
-            const click = c.isFuture ? '' : `onclick="openCorrectModal('${esc(c.date)}','${esc(r.employee_id)}','${esc(r.name)}','${esc(c.first_in)}','${esc(c.last_out)}','${esc(c.admin_note)}')"`;
-            return `<td class="mx-cell mx-${c.type}" title="${esc(r.nickname)} (${esc(c.date)}): ${esc(c.tip)}" ${click}>${esc(c.text)}${c.otText ? `<span class="mx-ot">${esc(c.otText)}</span>` : ''}</td>`;
-          }).join('');
-          const fullName = r.name + (r.nickname && r.nickname !== r.name ? ` (${r.nickname})` : '');
-          return `<tr><td class="sticky-col"><a href="#" onclick="openPerson('${esc(r.employee_id)}');return false;" style="color:inherit;text-decoration:none;">${r.no}. ${esc(fullName)}</a></td>${tds}</tr>`;
-        }).join('');
-        $('matrixWrap').innerHTML = `<table class="matrix-tbl"><thead><tr><th class="sticky-col">ชื่อ-สกุล (ชื่อเล่น)</th>${thDays}</tr></thead><tbody>${body}</tbody></table>`;
+        MATRIX_DATA = res;
+        setMatrixMode(MATRIX_MODE);
       } catch (err) { toast(err.message, 'error'); }
+    }
+
+    function renderMatrix() {
+      const res = MATRIX_DATA;
+      if (!res || !res.rows || !res.rows.length) {
+        $('matrixWrap').innerHTML = emptyState('🗓️', 'ยังไม่มีข้อมูลพนักงานหรือยังไม่ได้คำนวณเดือนนี้');
+        return;
+      }
+      const isDet = MATRIX_MODE === 'detailed';
+      const thDays = res.dayHeaders.map(d => `<th title="${esc(d.holidayName || d.date)}">${d.day}<br><span style="font-weight:400;opacity:.85;">${d.dow}</span></th>`).join('');
+      const body = res.rows.map((r, rIdx) => {
+        const tds = r.cells.map((c, cIdx) => {
+          const click = c.isFuture ? '' : `onclick="openMatrixDayModal(${rIdx},${cIdx})"`;
+          const titleAttr = `title="${esc(r.nickname)} (${esc(shortDate(c.date))}): ${esc(c.tip)}"`;
+          if (!isDet) {
+            const subHtml = (c.subTags && c.subTags.length) ? `<span class="mx-sub">${esc(c.subTags.join(' • '))}</span>` : '';
+            const otHtml = c.otText ? `<span class="mx-ot">${esc(c.otText)}</span>` : '';
+            return `<td class="mx-cell mx-${c.type}" ${titleAttr} ${click}>${esc(c.text)}${subHtml}${otHtml}</td>`;
+          }
+          // โหมดแบบละเอียด (เข้า / ออก / ชม.+OT แบบตาราง Excel)
+          if (c.type === 'holiday' || c.type === 'sunday' || c.type === 'upcoming' || c.type === 'absent' || ((c.type === 'leave' || c.type === 'training') && !c.first_in && !c.last_out)) {
+            const otHtml = c.otText ? `<span class="mx-ot">${esc(c.otText)}</span>` : '';
+            const workH = c.work_minutes > 0 ? `<span class="mxd-meta">${roundNum(c.work_minutes / 60)}ชม.</span>` : '';
+            return `<td class="mx-cell mx-${c.type}" ${titleAttr} ${click}>${esc(c.text)}${workH}${otHtml}</td>`;
+          }
+          const inCls = c.late_min > 0 ? 'mxd-in-late' : '';
+          const outCls = !c.last_out ? 'mxd-out-miss' : (c.isOffsite ? 'mxd-out-off' : (c.isCorrected ? 'mxd-out-corr' : ''));
+          const inText = c.first_in || '-';
+          const outText = c.last_out || (c.first_in ? 'ขาดออก' : '-');
+          const hrsTxt = c.work_minutes > 0 ? `${roundNum(c.work_minutes / 60)}ชม.` : '';
+          const lvBadge = c.leaveTag ? `<span class="mxd-lv">${esc(c.leaveTag)}</span>` : '';
+          const otBadge = c.ot_paid_hours > 0 ? `<span class="mxd-ot">OT${c.ot_paid_hours}</span>` : '';
+          const cellBg = c.type === 'missed' ? 'mx-missed' : 'mx-normal';
+          return `<td class="mx-cell ${cellBg}" ${titleAttr} ${click}>
+            <span class="mxd-row ${inCls}">${esc(inText)}</span>
+            <span class="mxd-row ${outCls}">${esc(outText)}</span>
+            <span class="mxd-meta">${hrsTxt}${lvBadge}${otBadge}</span>
+          </td>`;
+        }).join('');
+        const fullName = r.name + (r.nickname && r.nickname !== r.name ? ` (${r.nickname})` : '');
+        return `<tr><td class="sticky-col"><a href="#" onclick="openPerson('${esc(r.employee_id)}');return false;" style="color:inherit;text-decoration:none;">${r.no}. ${esc(fullName)}</a></td>${tds}</tr>`;
+      }).join('');
+      $('matrixWrap').innerHTML = `<table class="matrix-tbl${isDet ? ' detailed' : ''}"><thead><tr><th class="sticky-col">ชื่อ-สกุล (ชื่อเล่น)</th>${thDays}</tr></thead><tbody>${body}</tbody></table>`;
+    }
+
+    function roundNum(v) {
+      const n = Math.round((Number(v) || 0) * 10) / 10;
+      return n % 1 === 0 ? String(n) : n.toFixed(1);
+    }
+
+    function openMatrixDayModal(rIdx, cIdx) {
+      if (!MATRIX_DATA || !MATRIX_DATA.rows[rIdx]) return;
+      const r = MATRIX_DATA.rows[rIdx];
+      const c = r.cells[cIdx];
+      if (!c) return;
+
+      const ST_TH = {
+        PENDING: 'รออนุมัติ', APPROVED: 'อนุมัติแล้ว', REJECTED: 'ไม่อนุมัติ',
+        RECORDED: 'บันทึกแล้ว', ACKNOWLEDGED: 'รับทราบแล้ว',
+        ACKNOWLEDGED_PAID: 'รับทราบ (ใช้สิทธิ์ได้)', ACKNOWLEDGED_UNPAID: 'รับทราบ (ไม่อนุมัติใช้สิทธิ์)',
+        WAITING_MEDICAL_CERT: 'รอใบรับรองแพทย์'
+      };
+      const FLAG_TH = {
+        OT_CAPPED: 'เวลาสแกนไม่ครบตามช่วง OT ที่อนุมัติ',
+        OT_NO_SCAN: 'มี OT อนุมัติแต่ไม่พบสแกนเข้า-ออกครบ',
+        LEAVE_SCAN_CONFLICT: 'มีทั้งใบลาเต็มวันและสแกนนิ้วในวันเดียวกัน',
+        ODD_SCAN: 'สแกนนิ้วไม่ครบ (ขาดเข้าหรือออก)',
+        SHORT_WORK: 'ชั่วโมงทำงานน้อยกว่าเกณฑ์'
+      };
+
+      const ev = [];
+      if (c.holidayName) ev.push(`<div style="color:#5b21b6;">🎉 วันหยุดนักขัตฤกษ์: <b>${esc(c.holidayName)}</b></div>`);
+      else if (c.isSunday) ev.push(`<div style="color:#475569;">📅 วันอาทิตย์ (วันหยุดประจำสัปดาห์)</div>`);
+      (c.leaves || []).forEach(l => {
+        const dur = l.duration_mode === 'HOURS' ? `${l.hours} ชม.` : `${l.days} วัน`;
+        ev.push(`<div style="color:#1e40af;">📝 ${esc(l.leave_type)} (${esc(dur)}) → <b>${esc(ST_TH[l.status] || l.status)}</b>${l.reason ? ` • ${esc(l.reason)}` : ''}</div>`);
+      });
+      (c.ots || []).forEach(o => {
+        const offTag = o.offsite ? ' • จ่ายเต็มนอกสถานที่' : '';
+        ev.push(`<div style="color:#166534;">⏰ ขอ OT ${esc(o.start)}–${esc(o.end)} (${esc(o.hours)} ชม.) → <b>${esc(ST_TH[o.status] || o.status)}</b>${offTag}${o.job_reference ? ` • ${esc(o.job_reference)}` : ''}</div>`);
+      });
+      (c.missedScans || []).forEach(m => {
+        ev.push(`<div style="color:#92400e;">🔔 แจ้งลืมสแกน (${esc(m.scan_type)}${m.approx_time ? ' ~' + esc(m.approx_time) : ''}): ${esc(m.reason)}</div>`);
+      });
+      String(c.flags || '').split(',').map(f => f.trim()).filter(Boolean).forEach(f => {
+        ev.push(`<div style="color:#b45309; font-weight:600;">⚠️ ${esc(FLAG_TH[f] || f)}</div>`);
+      });
+      if (c.admin_note) ev.push(`<div style="color:#6d28d9;">✏️ แอดมิน: ${esc(c.admin_note)}</div>`);
+
+      const kpiHtml = `<div class="day-kpi-grid">
+        <div class="day-kpi"><div class="dk-lbl">เข้า</div><div class="dk-val">${esc(c.first_in || '-')}</div></div>
+        <div class="day-kpi"><div class="dk-lbl">ออก</div><div class="dk-val">${esc(c.last_out || '-')}</div></div>
+        <div class="day-kpi"><div class="dk-lbl">ทำงาน</div><div class="dk-val" style="color:var(--green);">${hm(c.work_minutes)}</div></div>
+        <div class="day-kpi"><div class="dk-lbl">สาย (น.)</div><div class="dk-val" style="color:${c.late_min > 0 ? 'var(--red)' : 'var(--muted)'};">${c.late_min > 0 ? c.late_min : '-'}</div></div>
+        <div class="day-kpi"><div class="dk-lbl">ลา (ชม.)</div><div class="dk-val" style="color:${c.leave_hours > 0 ? 'var(--brand)' : 'var(--muted)'};">${c.leave_hours > 0 ? c.leave_hours : '-'}</div></div>
+        <div class="day-kpi"><div class="dk-lbl">OT จ่าย</div><div class="dk-val" style="color:${c.ot_paid_hours > 0 ? '#047857' : 'var(--muted)'};">${c.ot_paid_hours > 0 ? c.ot_paid_hours : '-'}</div></div>
+      </div>`;
+
+      const evHtml = ev.length
+        ? `<div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:14px; display:grid; gap:4px; font-size:12.5px; line-height:1.45;">${ev.join('')}</div>`
+        : `<div style="font-size:12.5px; color:var(--muted); margin-bottom:12px;">ไม่มีใบลา โอที หรือเหตุการณ์พิเศษในวันนี้</div>`;
+
+      const rawNote = String(c.admin_note || '');
+      const isOffsiteInit = rawNote.indexOf('[นอกสถานที่]') !== -1 || rawNote.indexOf('นอกสถานที่') !== -1 || rawNote.indexOf('ต่างจังหวัด') !== -1;
+      const cleanNote = rawNote.replace(/\[นอกสถานที่\]\s*/g, '').trim();
+
+      const editFormHtml = STATE.locked
+        ? `<div class="callout warn" style="margin-bottom:0;"><span>🔒</span><div>งวดนี้ถูกล็อกแล้ว หากต้องการแก้ไขเวลากรุณาปลดล็อกงวดก่อนครับ</div></div>`
+        : `<div style="border-top:1px solid var(--border); padding-top:12px;">
+            <div style="font-weight:700; font-size:13.5px; margin-bottom:10px;">✏️ แก้ไขเวลาของวันนี้ (ไม่แก้ไขข้อมูลสแกนดิบ)</div>
+            <div class="grid-2">
+              <div class="field"><label>เวลาเข้า (HH:mm)</label><input id="mcIn" class="input" type="time" value="${esc(c.first_in || '')}" /></div>
+              <div class="field"><label>เวลาออก (HH:mm)</label><input id="mcOut" class="input" type="time" value="${esc(c.last_out || '')}" /></div>
+            </div>
+            <div class="field" style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 12px; margin-bottom:12px;">
+              <label style="display:flex; align-items:flex-start; gap:8px; margin:0; cursor:pointer; color:#1e3a8a;">
+                <input id="mcOffsite" type="checkbox" ${isOffsiteInit ? 'checked' : ''} style="margin-top:3px; width:16px; height:16px;" />
+                <span><b>ทำงานนอกสถานที่ / ต่างจังหวัด (ไม่หักค่าปรับลืมสแกน)</b><br>
+                <span style="font-size:11.5px; font-weight:400; color:#475569;">ติ๊ก → ขึ้นป้าย <b>นอก</b> และไม่หัก 10 บ. | ไม่ติ๊ก → ขึ้นป้าย <b>แก้</b> (ถ้าลืมสแกนจริงยังหัก 10 บ.)</span></span>
+              </label>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>หมายเหตุ (แสดงในตาราง)</label><input id="mcNote" class="input" value="${esc(cleanNote)}" placeholder="เช่น ไฟดับ / ลืมสแกนออก / ออกส่งของ" /></div>
+              <div class="field"><label>เหตุผลการแก้ไข (Audit Log) *</label><input id="mcReason" class="input" placeholder="ระบุเหตุผลการปรับแก้เวลา" /></div>
+            </div>
+          </div>`;
+
+      const root = $('modalRoot');
+      const fullName = r.name + (r.nickname && r.nickname !== r.name ? ` (${r.nickname})` : '');
+      root.innerHTML = `<div class="modal-bg"><div class="modal wide">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <h3 style="margin:0;">${esc(fullName)} • ${esc(shortDate(c.date))}</h3>
+          ${c.status ? `<span class="pill ${c.isOffsite ? 'pill-blue' : c.isCorrected ? 'pill-violet' : c.flags ? 'pill-amber' : c.absent_min > 0 ? 'pill-red' : 'pill-green'}">${esc(c.status)}</span>` : ''}
+        </div>
+        ${kpiHtml}${evHtml}${editFormHtml}
+        <div class="modal-actions" style="justify-content:space-between; margin-top:14px;">
+          <button class="btn btn-ghost btn-sm" data-act="person">👤 ดูรายคนทั้งเดือน</button>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-ghost" data-act="cancel">ปิด</button>
+            ${STATE.locked ? '' : `<button class="btn btn-primary" data-act="ok">💾 บันทึกการแก้ไข</button>`}
+          </div>
+        </div>
+      </div></div>`;
+      const close = () => { root.innerHTML = ''; };
+      root.querySelector('[data-act="cancel"]').onclick = close;
+      root.querySelector('[data-act="person"]').onclick = () => { close(); openPerson(r.employee_id); };
+      root.querySelector('.modal-bg').onclick = e => { if (e.target.classList.contains('modal-bg')) close(); };
+      const okBtn = root.querySelector('[data-act="ok"]');
+      if (okBtn) {
+        okBtn.onclick = async () => {
+          const reason = $('mcReason').value.trim();
+          if (!reason) { toast('กรุณาระบุเหตุผลการแก้ไขก่อนบันทึกครับ', 'error'); $('mcReason').focus(); return; }
+          const newIn = $('mcIn').value;
+          const newOut = $('mcOut').value;
+          const isOff = $('mcOffsite').checked;
+          const rawN = $('mcNote').value.trim();
+          const finalNote = isOff ? ('[นอกสถานที่]' + (rawN ? ' ' + rawN : '')) : rawN;
+          close();
+          try {
+            await call('adminCorrectAttendance', { workDate: c.date, employeeId: r.employee_id, newIn, newOut, note: finalNote, reason });
+            toast('บันทึกการแก้ไขเวลาเรียบร้อย', 'success');
+            loadInit();
+          } catch (err) { toast(err.message, 'error'); }
+        };
+      }
     }
 
     function statCard(icon, bg, label, val, unit, onClickCode) {

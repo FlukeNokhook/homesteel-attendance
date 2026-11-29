@@ -206,7 +206,7 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
     if (!byEmp[key]) {
       byEmp[key] = { workDays: 0, workMin: 0, otHours: 0, lateMin: 0, absentMin: 0, leaveHours: 0, missingScanCount: 0, days: [] };
     }
-    if (r.first_in) byEmp[key].workDays++;
+    if (r.first_in || Number(r.work_minutes || 0) > 0) byEmp[key].workDays++;
     byEmp[key].workMin += Number(r.work_minutes || 0);
     byEmp[key].otHours += Number(r.ot_paid_hours || 0);
     byEmp[key].lateMin += Number(r.late_min || 0);

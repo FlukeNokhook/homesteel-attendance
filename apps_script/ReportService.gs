@@ -199,9 +199,22 @@ function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeav
   const graceMin = Number(settings.GRACE_LATE_MINUTES || 0);
   const shortWorkMin = Number(settings.SHORT_WORK_THRESHOLD_HOURS || 4) * 60;
 
-  const leaveHours = offDay ? 0 : Math.min(workHoursDay, dayLeaves.reduce((acc, l) =>
-    acc + (String(l.duration_mode) === 'FULL_DAY' ? workHoursDay : Number(l.hours || 0)), 0));
-  const leaveMin = leaveHours * 60;
+  let trainingHours = 0;
+  let nonTrainingLeaveHours = 0;
+  if (!offDay) {
+    dayLeaves.forEach(l => {
+      const h = String(l.duration_mode) === 'FULL_DAY' ? workHoursDay : Number(l.hours || 0);
+      if (String(l.leave_type || '') === 'ลาอบรม') trainingHours += h;
+      else nonTrainingLeaveHours += h;
+    });
+  }
+  trainingHours = Math.min(workHoursDay, trainingHours);
+  nonTrainingLeaveHours = Math.min(workHoursDay, nonTrainingLeaveHours);
+  const totalEffectiveLeaveHours = Math.min(workHoursDay, trainingHours + nonTrainingLeaveHours);
+  const trainingMin = Math.round(trainingHours * 60);
+  const totalEffectiveLeaveMin = Math.round(totalEffectiveLeaveHours * 60);
+  // ลาอบรม: นับรวมในชั่วโมงทำงานปกติ + นับในค่าคอม + ไม่ตัดเบี้ยขยัน (จึงไม่ใส่ซ้ำใน leave_hours)
+  const leaveHours = nonTrainingLeaveHours;
   const leaveType = dayLeaves.map(l => l.leave_type).join(', ');
   const otApprovedHours = dayOTs.reduce((acc, o) => acc + Number(o.approved_hours || o.requested_hours || 0), 0);
 
@@ -216,7 +229,7 @@ function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeav
   }
 
   // กรณีมีทั้งใบลาเต็มวันและมีสแกนนิ้วในวันเดียวกัน
-  if (leaveHours >= workHoursDay && (scanIn || scanOut)) {
+  if (totalEffectiveLeaveHours >= workHoursDay && (scanIn || scanOut)) {
     flags.push('LEAVE_SCAN_CONFLICT');
   }
 
@@ -226,14 +239,15 @@ function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeav
     if (!offDay) {
       if (inMin > shiftStart + graceMin) lateMin = inMin - shiftStart;
       if (outMin < shiftEnd) earlyMin = shiftEnd - outMin;
-      let remain = leaveMin;
+      let remain = totalEffectiveLeaveMin;
       const cutLate = Math.min(lateMin, remain); lateMin -= cutLate; remain -= cutLate;
       earlyMin = Math.max(0, earlyMin - remain);
 
       const rs = Math.max(inMin, shiftStart);
       const re = Math.min(outMin, shiftEnd);
-      workMin = Math.max(0, re - rs - (rs < 12 * 60 && re > 13 * 60 ? lunchMin : 0));
-      if (workMin < shortWorkMin && leaveMin === 0) {
+      const scanWorkMin = Math.max(0, re - rs - (rs < 12 * 60 && re > 13 * 60 ? lunchMin : 0));
+      workMin = Math.min(workHoursMin, scanWorkMin + trainingMin);
+      if (workMin < shortWorkMin && totalEffectiveLeaveMin === 0) {
         flags.push('SHORT_WORK');
       }
     } else {
@@ -256,8 +270,11 @@ function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeav
       if (paidMin < reqMin) flags.push('OT_CAPPED');
     });
   } else {
+    if (!offDay && trainingMin > 0) {
+      workMin = trainingMin;
+    }
     if (!offDay && !isFuture && !scanIn && !scanOut) {
-      absentMin = Math.max(0, workHoursMin - leaveMin);
+      absentMin = Math.max(0, workHoursMin - totalEffectiveLeaveMin);
     }
     dayOTs.forEach(o => {
       const reqMin = Math.round(Number(o.approved_hours || o.requested_hours || 0) * 60);
@@ -700,7 +717,7 @@ function getIndividualTimesheet(employeeId, yearMonth) {
     missedScans: missedScans,
     quotas: getLeaveQuotas(emp.employee_id, yearMonth + '-01'),
     summary: {
-      workDays: daily.filter(r => r.first_in).length,
+      workDays: daily.filter(r => r.first_in || Number(r.work_minutes || 0) > 0).length,
       totalLateMin: totalLateMin,
       lateCount: daily.filter(r => Number(r.late_min) > 0).length,
       totalAbsentMin: totalAbsentMin,
@@ -737,77 +754,202 @@ function getMonthlyMatrix(yearMonth) {
     });
   }
 
+  const settings = repoGetSettings();
+  const shiftStart = parseHmToMinutes(settings.WORK_START_TIME || '08:00');
+  const graceMin = Number(settings.GRACE_LATE_MINUTES !== undefined && settings.GRACE_LATE_MINUTES !== '' ? settings.GRACE_LATE_MINUTES : 5);
+  const workHoursDay = Number(settings.WORK_HOURS_PER_DAY || 8);
+
   const employees = repoGetEmployees().filter(isActiveEmp);
   const dailyRows = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
     .filter(r => String(r.work_date).indexOf(yearMonth) === 0);
-  const ots = repoReadAll(SHEETS.OT).rows
-    .filter(o => String(o.ot_date).indexOf(yearMonth) === 0 && String(o.status).toUpperCase() === 'APPROVED');
+  const allOts = repoReadAll(SHEETS.OT).rows
+    .filter(o => String(o.ot_date).indexOf(yearMonth) === 0);
+  const allLeaves = repoReadAll(SHEETS.LEAVE).rows
+    .filter(l => String(l.start_date).indexOf(yearMonth) === 0 || String(l.end_date).indexOf(yearMonth) === 0);
+  const allMissed = repoReadAll(SHEETS.MISSED_SCAN).rows
+    .filter(m => String(m.work_date).indexOf(yearMonth) === 0);
 
   const dailyMap = {};
   dailyRows.forEach(r => { dailyMap[String(r.employee_id) + '|' + String(r.work_date)] = r; });
+
+  const otByKey = {};
   const offsiteSet = new Set();
-  ots.forEach(o => {
-    if (String(o.actual_start || '') === 'OFFSITE_OVERRIDE') {
-      offsiteSet.add(String(o.employee_id) + '|' + String(o.ot_date));
+  allOts.forEach(o => {
+    const k = String(o.employee_id) + '|' + String(o.ot_date);
+    if (!otByKey[k]) otByKey[k] = [];
+    otByKey[k].push(o);
+    if (String(o.status).toUpperCase() === 'APPROVED' && String(o.actual_start || '') === 'OFFSITE_OVERRIDE') {
+      offsiteSet.add(k);
     }
   });
+
+  const leaveByKey = {};
+  allLeaves.forEach(l => {
+    const empId = String(l.employee_id);
+    const s = String(l.start_date || '');
+    const e = String(l.end_date || s);
+    dayHeaders.forEach(dh => {
+      if (dh.date >= s && dh.date <= e) {
+        const k = empId + '|' + dh.date;
+        if (!leaveByKey[k]) leaveByKey[k] = [];
+        leaveByKey[k].push(l);
+      }
+    });
+  });
+
+  const missedByKey = {};
+  allMissed.forEach(m => {
+    const k = String(m.employee_id) + '|' + String(m.work_date);
+    if (!missedByKey[k]) missedByKey[k] = [];
+    missedByKey[k].push(m);
+  });
+
+  const shortLeaveLabel = (lt, hrs) => {
+    const s = String(lt || '');
+    const base = s.indexOf('อบรม') !== -1 ? 'อบรม'
+      : (s.indexOf('ป่วย') !== -1 ? 'ป่วย'
+      : (s.indexOf('กิจ') !== -1 ? 'กิจ'
+      : (s.indexOf('พักร้อน') !== -1 ? 'พักร้อน' : 'ลา')));
+    if (hrs > 0 && hrs < workHoursDay) return base + ' ' + round2(hrs);
+    return base;
+  };
 
   const rows = employees.map((emp, idx) => {
     const empId = String(emp.employee_id);
     const cells = dayHeaders.map(dh => {
-      const r = dailyMap[empId + '|' + dh.date];
+      const key = empId + '|' + dh.date;
+      const r = dailyMap[key];
       const isFuture = dh.date > today;
-      const isOffsite = offsiteSet.has(empId + '|' + dh.date);
+      const dayOts = otByKey[key] || [];
+      const dayLeaves = leaveByKey[key] || [];
+      const effLeaves = dayLeaves.filter(isEffectiveLeave);
+      const dayMissed = missedByKey[key] || [];
+
+      const adminNote = r ? String(r.admin_note || '') : '';
+      const hasOffsiteNote = adminNote.indexOf('[นอกสถานที่]') !== -1 || adminNote.indexOf('นอกสถานที่') !== -1 || adminNote.indexOf('ต่างจังหวัด') !== -1;
+      const isOffsite = offsiteSet.has(key) || hasOffsiteNote;
+      const isCorrected = !!(r && r.status === 'CORRECTED');
       const otHrs = r ? Number(r.ot_paid_hours || 0) : 0;
       const otText = otHrs > 0 ? ('OT' + otHrs) : '';
 
+      // สรุปแท็กลา (รองรับทั้งลาปกติและลาอบรม + แสดงตัวเลขเมื่อ < 8 ชม.)
+      let leaveTag = '';
+      let isTrainingOnly = false;
+      let effLeaveTotalHrs = 0;
+      if (effLeaves.length && !dh.holidayName && !dh.isSunday) {
+        effLeaveTotalHrs = Math.min(workHoursDay, effLeaves.reduce((s, l) => s + (String(l.duration_mode) === 'FULL_DAY' ? workHoursDay : Number(l.hours || 0)), 0));
+        const primaryType = effLeaves[0].leave_type;
+        isTrainingOnly = effLeaves.every(l => String(l.leave_type) === 'ลาอบรม');
+        leaveTag = shortLeaveLabel(primaryType, effLeaveTotalHrs);
+      } else if (r && Number(r.leave_hours || 0) > 0) {
+        effLeaveTotalHrs = Number(r.leave_hours);
+        isTrainingOnly = String(r.leave_type || '').indexOf('อบรม') !== -1;
+        leaveTag = shortLeaveLabel(r.leave_type, effLeaveTotalHrs);
+      }
+
+      const flags = r ? String(r.flags || '') : '';
+      const rawInMin = (r && r.first_in) ? parseHmToMinutes(r.first_in) : null;
+      let late = r ? Number(r.late_min || 0) : 0;
+      // กรณีลืมสแกนออก (ODD_SCAN) ยังไม่คำนวณ late_min แต่ถ้าสแกนเข้าสายเกิน 5 น. ให้โชว์แท็กย่อยด้วย
+      const displayLate = late > 0 ? late
+        : (flags.indexOf('ODD_SCAN') !== -1 && rawInMin !== null && rawInMin > shiftStart + graceMin && !dh.holidayName && !dh.isSunday ? (rawInMin - shiftStart) : 0);
+      const abs = r ? Number(r.absent_min || 0) : 0;
+      const absHrs = abs > 0 ? round2(abs / 60) : 0;
+      const absentTag = absHrs > 0 ? ('ขาด ' + absHrs) : '';
+
       let type = 'empty';
       let text = '-';
+      const subTags = [];
+
       if (dh.holidayName && (!r || !r.first_in)) {
         type = 'holiday'; text = 'นักขัตฯ';
       } else if (dh.isSunday && (!r || !r.first_in)) {
         type = 'sunday'; text = 'หยุด';
-      } else if (!r || r.status === 'UPCOMING' || (isFuture && !r.first_in && !r.last_out)) {
+      } else if (!r || r.status === 'UPCOMING' || (isFuture && !r.first_in && !r.last_out && !leaveTag)) {
         type = 'upcoming'; text = '-';
       } else {
-        const flags = String(r.flags || '');
-        const late = Number(r.late_min || 0);
-        const abs = Number(r.absent_min || 0);
-        const lvHrs = Number(r.leave_hours || 0);
-        const lvType = String(r.leave_type || '');
-
         if (flags.indexOf('ODD_SCAN') !== -1) {
           type = 'missed'; text = 'ลืมสแกน';
         } else if (abs > 0) {
-          type = 'absent'; text = 'ขาด';
-        } else if (lvHrs > 0 && !r.first_in) {
-          type = 'leave';
-          text = lvType.indexOf('ป่วย') !== -1 ? 'ป่วย' : (lvType.indexOf('กิจ') !== -1 ? 'กิจ' : (lvType.indexOf('พักร้อน') !== -1 ? 'พักร้อน' : 'ลา'));
-        } else if (isOffsite || r.status === 'CORRECTED') {
+          type = 'absent'; text = absentTag;
+        } else if (leaveTag && !r.first_in) {
+          type = isTrainingOnly ? 'training' : 'leave';
+          text = leaveTag;
+        } else if (isOffsite) {
           type = 'offsite'; text = 'นอก';
-        } else if (late > 0) {
-          type = 'late'; text = 'สาย ' + late;
-        } else if (r.first_in) {
+        } else if (isCorrected) {
+          type = 'corrected'; text = 'แก้';
+        } else if (leaveTag) {
+          type = isTrainingOnly ? 'training' : 'leave';
+          text = leaveTag;
+        } else if (displayLate > 0) {
+          type = 'late'; text = 'สาย ' + displayLate;
+        } else if (r.first_in || Number(r.work_minutes || 0) > 0) {
           type = 'normal'; text = '✓';
         } else {
           type = 'upcoming'; text = '-';
         }
+
+        // แท็กย่อยสำหรับเคสซ้อน (เช่น ลืมสแกน/แก้ + สาย + ลากิจ 2 ชม.)
+        if (displayLate > 0 && type !== 'late') subTags.push('สาย ' + displayLate);
+        if (leaveTag && type !== 'leave' && type !== 'training') subTags.push(leaveTag);
       }
 
-      const tip = r
-        ? ((r.first_in || r.last_out) ? ('เข้า ' + (r.first_in || '-') + ' • ออก ' + (r.last_out || '-')) : text) +
-          (otText ? ' • ' + otText : '') + (r.admin_note ? ' • ' + r.admin_note : '')
-        : (dh.holidayName || (dh.isSunday ? 'วันอาทิตย์' : ''));
+      const tipParts = [];
+      if (r && (r.first_in || r.last_out)) tipParts.push('เข้า ' + (r.first_in || '-') + ' • ออก ' + (r.last_out || '-'));
+      else if (text && text !== '-') tipParts.push(text);
+      if (displayLate > 0) tipParts.push('สาย ' + displayLate + ' น.');
+      if (leaveTag) tipParts.push(leaveTag);
+      if (absentTag) tipParts.push(absentTag + ' ชม.');
+      if (otText) tipParts.push(otText);
+      if (adminNote) tipParts.push(adminNote);
+      const tip = tipParts.length ? tipParts.join(' • ') : (dh.holidayName || (dh.isSunday ? 'วันอาทิตย์' : ''));
 
       return {
         date: dh.date,
         type: type,
         text: text,
+        subTags: subTags,
         otText: otText,
+        leaveTag: leaveTag,
+        absentTag: absentTag,
+        isOffsite: isOffsite,
+        isCorrected: isCorrected,
+        isSunday: dh.isSunday,
+        holidayName: dh.holidayName || '',
         first_in: r ? (r.first_in || '') : '',
         last_out: r ? (r.last_out || '') : '',
-        admin_note: r ? (r.admin_note || '') : '',
+        work_minutes: r ? Number(r.work_minutes || 0) : 0,
+        late_min: displayLate,
+        absent_min: abs,
+        leave_hours: effLeaveTotalHrs,
+        leave_type: r ? String(r.leave_type || '') : '',
+        ot_paid_hours: otHrs,
+        status: r ? String(r.status || '') : '',
+        flags: flags,
+        admin_note: adminNote,
         isFuture: isFuture,
+        leaves: dayLeaves.map(l => ({
+          leave_type: l.leave_type,
+          duration_mode: l.duration_mode,
+          hours: l.hours,
+          days: l.days,
+          status: l.status,
+          reason: l.reason || ''
+        })),
+        ots: dayOts.map(o => ({
+          start: o.approved_start || o.requested_start,
+          end: o.approved_end || o.requested_end,
+          hours: o.approved_hours || o.requested_hours,
+          status: o.status,
+          offsite: String(o.actual_start || '') === 'OFFSITE_OVERRIDE',
+          job_reference: o.job_reference || ''
+        })),
+        missedScans: dayMissed.map(m => ({
+          scan_type: m.scan_type,
+          approx_time: m.approx_time || '',
+          reason: m.reason || ''
+        })),
         tip: tip
       };
     });
