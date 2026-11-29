@@ -566,10 +566,13 @@
                 </div>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button class="btn btn-soft-blue btn-sm" onclick="refreshCommissionHours()">⏱️ ดึงชั่วโมงล่าสุด</button>
                 <button class="btn btn-soft-blue btn-sm" onclick="openPrevYearSalesModal()">📅 บันทึกยอดขายปีที่แล้ว</button>
                 <button class="btn btn-ghost btn-sm" onclick="loadCommission()">🔄 โหลดข้อมูล</button>
               </div>
             </div>
+
+            <div id="commHoursBanner" class="hidden" style="margin-bottom:14px;"></div>
 
             <div class="pay-cols" style="margin-bottom:16px;">
               <!-- Left: Inputs -->
@@ -2856,6 +2859,38 @@
 
       renderCommissionTeam('sales', salesPool, 'cmSalesTable', 'cmSalesRateHr', 'cmSalesAddWrap');
       renderCommissionTeam('prod', prodPool, 'cmProdTable', 'cmProdRateHr', 'cmProdAddWrap');
+      updateCommissionHoursBanner();
+    }
+
+    function updateCommissionHoursBanner() {
+      const el = $('commHoursBanner');
+      if (!el) return;
+      const diffs = COMM_MEMBERS.filter(m => (m.team === 'sales' || m.team === 'prod') && Math.abs((Number(m.hours) || 0) - (Number(m.auto_hours) || 0)) > 0.05);
+      if (!diffs.length) {
+        el.classList.add('hidden');
+        el.innerHTML = '';
+        return;
+      }
+      const preview = diffs.slice(0, 3).map(m => `${esc(m.nickname || m.name)} (${m.hours} → ${m.auto_hours} ชม.)`).join(', ') + (diffs.length > 3 ? ` และอีก ${diffs.length - 3} คน` : '');
+      el.classList.remove('hidden');
+      el.innerHTML = `<div class="callout warn">
+        <span>⚠️</span>
+        <div style="flex:1;">ชั่วโมงทำงานที่บันทึกไว้ไม่ตรงกับระบบลงเวลาล่าสุด <b>${diffs.length} คน</b>: ${preview}
+          <div style="margin-top:6px;"><button class="btn btn-primary btn-sm" onclick="refreshCommissionHours()">⏱️ ดึงชั่วโมงล่าสุดตอนนี้</button></div>
+        </div>
+      </div>`;
+    }
+
+    function refreshCommissionHours() {
+      if (!COMM_MEMBERS.length) return;
+      let changed = 0;
+      COMM_MEMBERS.forEach(m => {
+        const autoH = Number(m.auto_hours || 0);
+        if (Math.abs((Number(m.hours) || 0) - autoH) > 0.005) changed++;
+        m.hours = autoH;
+      });
+      recalcCommissionLive();
+      toast(changed ? `อัปเดตชั่วโมงล่าสุดเรียบร้อย (${changed} คน) — กด "💾 บันทึก" เพื่อซิงก์เข้า Calculation ครับ` : 'ชั่วโมงทำงานทุกคนตรงกับระบบลงเวลาล่าสุดแล้วครับ', 'success');
     }
 
     async function openPrevYearSalesModal() {
