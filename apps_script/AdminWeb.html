@@ -1150,6 +1150,77 @@
       return Number((paidMin / 60).toFixed(2));
     }
 
+    function buildLateDetailData(d, baseSalaryOverride) {
+      const graceMin = Number(d.graceMin !== undefined ? d.graceMin : 5);
+      const startMin = parseHmMin(d.workStartTime || '08:00');
+      const baseSalary = Number(baseSalaryOverride || d.baseSalary || 0);
+      const perMinRate = baseSalary > 0 ? (baseSalary / 240) / 60 : 0;
+
+      let billableCount = 0, billableMin = 0, graceCount = 0, hasStaleGrace = false;
+      const items = [];
+
+      (d.daily || []).forEach(r => {
+        const inMin = parseHmMin(r.first_in);
+        const rawLate = (inMin !== null && startMin !== null && inMin > startMin) ? (inMin - startMin) : 0;
+        const storedLate = Number(r.late_min || 0);
+        const isGraceDay = !r.is_off_day && rawLate > 0 && rawLate <= graceMin && Number(r.leave_hours || 0) === 0;
+        if (storedLate <= 0 && !isGraceDay) return;
+
+        const isBillable = storedLate > 0 && (rawLate === 0 || rawLate > graceMin);
+        if (storedLate > 0 && rawLate > 0 && rawLate <= graceMin) hasStaleGrace = true;
+
+        const dispMin = isBillable ? storedLate : (rawLate || storedLate);
+        const deductAmt = (isBillable && perMinRate > 0) ? Math.round(dispMin * perMinRate * 100) / 100 : 0;
+        if (isBillable) { billableCount++; billableMin += dispMin; }
+        else { graceCount++; }
+
+        items.push({ r, dispMin, isBillable, deductAmt });
+      });
+
+      const totalDeduct = perMinRate > 0 ? Math.round(billableMin * perMinRate * 100) / 100 : 0;
+      const staleBanner = hasStaleGrace ? `<div class="callout warn" style="margin-bottom:12px;">
+        <span>⚠️</span>
+        <div style="flex:1;">ข้อมูลเดือนนี้คำนวณไว้ก่อนปรับเกณฑ์อนุโลม ${graceMin} นาที (ทำให้วันที่สาย 1–${graceMin} น. ยังถูกนับรวมในยอดเดือน)
+          <br><button class="btn btn-primary btn-sm" style="margin-top:6px;" onclick="$('modalRoot').innerHTML=''; recomputeMonth()">🔄 คำนวณใหม่เดือนนี้</button>
+        </div>
+      </div>` : '';
+
+      const rowsHtml = items.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>วันที่</th><th>เวลาเข้า</th><th class="num">สาย (นาที)</th><th>การคิดเงิน</th><th class="num">หักเงิน (บาท)</th><th>หมายเหตุ</th></tr></thead>
+        <tbody>${items.map(it => {
+          const pill = it.isBillable
+            ? `<span class="pill pill-red">คิดเงิน</span>`
+            : `<span class="pill pill-green">ไม่คิดเงิน</span><div style="font-size:11px; color:var(--muted);">อนุโลม ≤ ${graceMin} น.</div>`;
+          const deductCell = !it.isBillable
+            ? `<span style="color:var(--muted);">-</span>`
+            : (baseSalary > 0 ? `<b style="color:var(--red);">-${fmtBaht(it.deductAmt)}</b>` : `<span style="color:var(--muted);">-</span>`);
+          return `<tr>
+            <td class="mono">${esc(shortDate(it.r.work_date))}</td>
+            <td class="mono">${esc(it.r.first_in || '-')}</td>
+            <td class="num" style="color:${it.isBillable ? 'var(--red)' : 'var(--amber)'};"><b>${it.dispMin}</b></td>
+            <td>${pill}</td>
+            <td class="num">${deductCell}</td>
+            <td>${esc(it.r.admin_note || '-')}</td>
+          </tr>`;
+        }).join('')}</tbody>
+        ${billableCount > 0 && baseSalary > 0 ? `<tfoot><tr style="background:#fff5f5; font-weight:700;">
+          <td colspan="2">รวมเฉพาะรายการที่คิดเงิน (${billableCount} ครั้ง)</td>
+          <td class="num" style="color:var(--red);">${billableMin} น.</td>
+          <td></td>
+          <td class="num" style="color:var(--red);">-${fmtBaht(totalDeduct)}</td>
+          <td style="font-size:11px; color:var(--muted); font-weight:400;">ฐาน ${fmtBaht(baseSalary)} ÷ 240 ชม.</td>
+        </tr></tfoot>` : ''}
+      </table></div>` : emptyState('✨', 'ไม่มีรายการมาสายหลัง 08:00 ในเดือนนี้');
+
+      const parts = [];
+      parts.push(`คิดเงิน ${billableCount} ครั้ง (${billableMin} นาที${baseSalary > 0 && billableMin > 0 ? ' • หัก ' + fmtBaht(totalDeduct) + ' บาท' : ''})`);
+      if (graceCount > 0) parts.push(`ไม่คิดเงิน (อนุโลม ≤ ${graceMin} น.) ${graceCount} ครั้ง`);
+      return {
+        summaryText: parts.join(' | '),
+        html: staleBanner + rowsHtml
+      };
+    }
+
     function showPersonDetail(kind) {
       if (!PERSON_DATA) return;
       const d = PERSON_DATA, empName = d.employee.name;
@@ -1189,12 +1260,8 @@
         return;
       }
       if (kind === 'late') {
-        const lates = d.daily.filter(r => Number(r.late_min) > 0);
-        const rows = lates.length ? `<div class="table-wrap"><table>
-          <thead><tr><th>วันที่</th><th>เวลาเข้า</th><th class="num">สาย (นาที)</th><th>หมายเหตุ</th></tr></thead>
-          <tbody>${lates.map(r => `<tr><td class="mono">${esc(shortDate(r.work_date))}</td><td class="mono">${esc(r.first_in)}</td><td class="num" style="color:var(--red);"><b>${r.late_min}</b></td><td>${esc(r.admin_note || '-')}</td></tr>`).join('')}</tbody></table></div>`
-          : emptyState('✨', 'ไม่มีรายการมาสายในเดือนนี้');
-        modal({ title: `รายละเอียดมาสาย • ${empName}`, body: `มาสายทั้งหมด ${d.summary.lateCount} ครั้ง รวม ${d.summary.totalLateMin} นาที`, html: rows, wide: true, hideConfirm: true });
+        const ld = buildLateDetailData(d, d.baseSalary);
+        modal({ title: `รายละเอียดมาสาย • ${empName}`, body: ld.summaryText, html: ld.html, wide: true, hideConfirm: true });
         return;
       }
       if (kind === 'absent') {
@@ -1858,12 +1925,8 @@
         }
 
         if (kind === 'late') {
-          const lates = (d.daily || []).filter(r => Number(r.late_min) > 0);
-          const rows = lates.length ? `<div class="table-wrap"><table>
-            <thead><tr><th>วันที่</th><th>เวลาเข้า</th><th class="num">สาย (นาที)</th><th>สถานะ</th><th>หมายเหตุ</th></tr></thead>
-            <tbody>${lates.map(r => `<tr><td class="mono">${esc(shortDate(r.work_date))}</td><td class="mono">${esc(r.first_in)}</td><td class="num" style="color:var(--red);"><b>${r.late_min}</b></td><td><span class="pill pill-amber">${esc(r.status)}</span></td><td>${esc(r.admin_note || '-')}</td></tr>`).join('')}</tbody></table></div>`
-            : emptyState('✨', 'ไม่มีรายการมาสายใน Attendance_Daily ของเดือนนี้ (สายจริง = 0 นาที)');
-          modal({ title: `⏰ รายละเอียดมาสาย • ${empName}`, body: `ในระบบลงเวลาล่าสุด: สาย ${s.lateCount || 0} ครั้ง รวม ${s.totalLateMin || 0} นาที (ใน Calculation ตอนนี้: ${e.late_min || 0} นาที)`, html: syncBanner + rows, wide: true, hideConfirm: true });
+          const ld = buildLateDetailData(d, e.base_salary || d.baseSalary);
+          modal({ title: `⏰ รายละเอียดมาสาย • ${empName}`, body: `${ld.summaryText} (ใน Calculation ตอนนี้: ${e.late_min || 0} นาที)`, html: syncBanner + ld.html, wide: true, hideConfirm: true });
           return;
         }
         if (kind === 'absent') {

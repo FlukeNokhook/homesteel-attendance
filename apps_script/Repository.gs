@@ -220,10 +220,22 @@ function repoClearCache() {
 function repoGetSettings() {
   return repoCacheGet('cache_settings', 300, function () {
     const out = Object.assign({}, DEFAULT_SETTINGS);
-    const { rows } = repoReadAll(SHEETS.SETTINGS);
+    const { sheet, rows } = repoReadAll(SHEETS.SETTINGS);
     rows.forEach(r => {
       if (r.key) out[String(r.key).trim()] = String(r.value !== undefined ? r.value : '').trim();
     });
+    // One-time migration: Setup.gs เคยตั้งค่าเริ่มต้น GRACE_LATE_MINUTES = 0 ให้ปรับเป็น 5 ตามกติกาบริษัท
+    try {
+      const props = PropertiesService.getScriptProperties();
+      if (props.getProperty('MIGRATED_GRACE_LATE_5') !== '1') {
+        if (out.GRACE_LATE_MINUTES === '0' || out.GRACE_LATE_MINUTES === '') {
+          const hit = rows.find(r => String(r.key).trim() === 'GRACE_LATE_MINUTES');
+          if (hit) sheet.getRange(hit._rowNumber, 2).setValue('5');
+          out.GRACE_LATE_MINUTES = '5';
+        }
+        props.setProperty('MIGRATED_GRACE_LATE_5', '1');
+      }
+    } catch (_) {}
     return out;
   });
 }

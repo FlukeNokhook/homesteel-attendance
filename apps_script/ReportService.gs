@@ -679,9 +679,21 @@ function getIndividualTimesheet(employeeId, yearMonth) {
   const totalAbsentMin = sum('absent_min');
   const totalLeaveHours = sum('leave_hours');
 
+  const settings = repoGetSettings();
+  const graceMin = Number(settings.GRACE_LATE_MINUTES !== undefined && settings.GRACE_LATE_MINUTES !== '' ? settings.GRACE_LATE_MINUTES : 5);
+  const workStartTime = String(settings.WORK_START_TIME || '08:00');
+  let baseSalary = 0;
+  try {
+    const salMap = getBaseSalaryMapFromPayroll();
+    baseSalary = salMap['c:' + normEmpCode(emp.employee_code)] || salMap['n:' + String(emp.name || '').trim()] || 0;
+  } catch (_) {}
+
   return {
     employee: emp,
     yearMonth: yearMonth,
+    graceMin: graceMin,
+    workStartTime: workStartTime,
+    baseSalary: baseSalary,
     daily: daily,
     leaves: leaves,
     ots: ots,

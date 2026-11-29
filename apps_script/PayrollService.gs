@@ -570,8 +570,30 @@ function updatePayrollCalculationRow(rowIndex, updates, actor) {
   });
 
   SpreadsheetApp.flush();
+  try { CacheService.getScriptCache().remove('cache_base_salary_map'); } catch (_) {}
   repoAppendAuditLog(actor || 'admin', 'EDIT_PAYROLL_ROW', 'Calculation', 'ROW_' + rowIndex, before, after, 'แก้ไขตัวเลขเงินเดือนจาก Dashboard');
   return { ok: true };
+}
+
+function getBaseSalaryMapFromPayroll() {
+  return repoCacheGet('cache_base_salary_map', 120, function () {
+    const map = {};
+    try {
+      const payrollSs = getPayrollDb();
+      const sheet = payrollSs.getSheetByName('Calculation');
+      if (!sheet || sheet.getLastRow() < 2) return map;
+      const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 6).getValues();
+      vals.forEach(row => {
+        const sal = Number(row[5]) || 0;
+        if (sal <= 0) return;
+        const code = normEmpCode(row[0]);
+        const name = String(row[1] || '').trim();
+        if (code) map['c:' + code] = sal;
+        if (name) map['n:' + name] = sal;
+      });
+    } catch (_) {}
+    return map;
+  });
 }
 
 /* ================= Frame Finding (ค่าหาโครง) & Site Measure (ค่าวัดหน้างาน) ================= */
