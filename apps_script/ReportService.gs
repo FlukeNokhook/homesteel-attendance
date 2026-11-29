@@ -769,6 +769,44 @@ function getMonthlyMatrix(yearMonth) {
   const allMissed = repoReadAll(SHEETS.MISSED_SCAN).rows
     .filter(m => String(m.work_date).indexOf(yearMonth) === 0);
 
+  // ดึงเวลาสแกนนิ้วดิบ (Original) จาก Attendance_Raw_YYYY เพื่อเทียบกับเวลาที่แอดมินแก้
+  const rawScanByKey = {};
+  try {
+    const rawRows = repoReadRawByYear(yearMonth.slice(0, 4)).rows;
+    rawRows.forEach(s => {
+      const t = String(s.timestamp || '');
+      if (t.indexOf(yearMonth) !== 0) return;
+      const k = String(s.employee_id) + '|' + t.slice(0, 10);
+      if (!rawScanByKey[k]) rawScanByKey[k] = [];
+      const hm = t.slice(11, 16);
+      if (hm) rawScanByKey[k].push(hm);
+    });
+    Object.keys(rawScanByKey).forEach(k => { rawScanByKey[k].sort(); });
+  } catch (_) {}
+
+  // ดึงประวัติการแก้ไขเวลาโดยแอดมินจาก Audit_Log
+  const corrByKey = {};
+  try {
+    repoReadAll(SHEETS.AUDIT_LOG).rows.forEach(a => {
+      if (String(a.action || '') !== 'CORRECT_ATTENDANCE') return;
+      const recId = String(a.record_id || '');
+      if (recId.indexOf('|' + yearMonth) === -1) return;
+      let bef = null, aft = null;
+      try { bef = a.before_json ? JSON.parse(String(a.before_json)) : null; } catch (_) {}
+      try { aft = a.after_json ? JSON.parse(String(a.after_json)) : null; } catch (_) {}
+      if (!corrByKey[recId]) corrByKey[recId] = [];
+      corrByKey[recId].push({
+        timestamp: String(a.timestamp || ''),
+        actor: String(a.actor || 'admin'),
+        before_in: bef ? String(bef.first_in || '') : '',
+        before_out: bef ? String(bef.last_out || '') : '',
+        after_in: aft ? String(aft.first_in || '') : '',
+        after_out: aft ? String(aft.last_out || '') : '',
+        reason: String(a.reason || '')
+      });
+    });
+  } catch (_) {}
+
   const dailyMap = {};
   dailyRows.forEach(r => { dailyMap[String(r.employee_id) + '|' + String(r.work_date)] = r; });
 
@@ -905,6 +943,11 @@ function getMonthlyMatrix(yearMonth) {
       if (adminNote) tipParts.push(adminNote);
       const tip = tipParts.length ? tipParts.join(' • ') : (dh.holidayName || (dh.isSunday ? 'วันอาทิตย์' : ''));
 
+      const dayRawScans = rawScanByKey[key] || [];
+      const rawIn = dayRawScans.length >= 1 ? dayRawScans[0] : '';
+      const rawOut = dayRawScans.length >= 2 ? dayRawScans[dayRawScans.length - 1] : '';
+      const dayCorrs = corrByKey[key] || [];
+
       return {
         date: dh.date,
         type: type,
@@ -919,6 +962,10 @@ function getMonthlyMatrix(yearMonth) {
         holidayName: dh.holidayName || '',
         first_in: r ? (r.first_in || '') : '',
         last_out: r ? (r.last_out || '') : '',
+        raw_scans: dayRawScans,
+        raw_in: rawIn,
+        raw_out: rawOut,
+        corrections: dayCorrs,
         work_minutes: r ? Number(r.work_minutes || 0) : 0,
         late_min: displayLate,
         absent_min: abs,

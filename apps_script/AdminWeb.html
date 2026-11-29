@@ -1060,6 +1060,46 @@
         <div class="day-kpi"><div class="dk-lbl">OT จ่าย</div><div class="dk-val" style="color:${c.ot_paid_hours > 0 ? '#047857' : 'var(--muted)'};">${c.ot_paid_hours > 0 ? c.ot_paid_hours : '-'}</div></div>
       </div>`;
 
+      // เปรียบเทียบเวลาสแกนนิ้วจริง (Original) vs เวลาหลังแอดมินแก้ไข + ประวัติการแก้ไข
+      const rawScans = c.raw_scans || [];
+      const rawInDisp = c.raw_in || 'ไม่ได้สแกน';
+      const rawOutDisp = c.raw_out || 'ไม่ได้สแกน';
+      const corrs = c.corrections || [];
+      const hasDiffFromRaw = c.isCorrected || corrs.length > 0 || (c.first_in && c.first_in !== (c.raw_in || '')) || (c.last_out && c.last_out !== (c.raw_out || ''));
+      let compareHtml = '';
+      if (hasDiffFromRaw) {
+        const inChanged = (c.first_in || '') !== (c.raw_in || '');
+        const outChanged = (c.last_out || '') !== (c.raw_out || '');
+        const corrRows = corrs.length ? `<div style="margin-top:8px; padding-top:8px; border-top:1px dashed #cbd5e1; font-size:11.5px; color:#475569; display:grid; gap:3px;">
+          <div style="font-weight:700; color:#334155;">🕒 ประวัติการแก้เวลาโดยแอดมิน (${corrs.length} ครั้ง):</div>
+          ${corrs.map(h => {
+            const tsStr = h.timestamp ? (shortDate(h.timestamp.slice(0, 10)) + ' ' + h.timestamp.slice(11, 16)) : '-';
+            const befStr = `${h.before_in || 'ว่าง'}–${h.before_out || 'ว่าง'}`;
+            const aftStr = `${h.after_in || 'ว่าง'}–${h.after_out || 'ว่าง'}`;
+            return `<div>• <span class="mono">${esc(tsStr)}</span> • <span class="mono">${esc(befStr)}</span> → <b class="mono" style="color:#6d28d9;">${esc(aftStr)}</b>${h.reason ? ` (${esc(h.reason)})` : ''}</div>`;
+          }).join('')}
+        </div>` : '';
+        compareHtml = `<div style="background:#faf5ff; border:1px solid #d8b4fe; border-radius:10px; padding:10px 12px; margin-bottom:12px;">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:12.5px;">
+            <div style="background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;">
+              <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:4px;">🖐️ สแกนนิ้วจริงจากเครื่อง (Original)</div>
+              <div>เข้า: <b class="mono" style="color:${c.raw_in ? '#0f172a' : 'var(--red)'};">${esc(rawInDisp)}</b> &nbsp;|&nbsp; ออก: <b class="mono" style="color:${c.raw_out ? '#0f172a' : 'var(--red)'};">${esc(rawOutDisp)}</b></div>
+              ${rawScans.length ? `<div style="font-size:11px; color:var(--muted); margin-top:2px;">สแกนดิบทั้งหมด (${rawScans.length} ครั้ง): <span class="mono">${esc(rawScans.join(', '))}</span></div>` : `<div style="font-size:11px; color:var(--red); margin-top:2px;">ไม่มีข้อมูลสแกนนิ้วในวันนี้</div>`}
+            </div>
+            <div style="background:#fff; border:1px solid #c084fc; border-radius:8px; padding:8px 10px;">
+              <div style="font-size:11px; font-weight:700; color:#6d28d9; margin-bottom:4px;">✏️ เวลาหลังแอดมินแก้ไข (ใช้คำนวณจริง)</div>
+              <div>เข้า: <b class="mono" style="color:${inChanged ? '#6d28d9' : '#0f172a'};">${esc(c.first_in || '-')}</b>${inChanged ? ' <span style="font-size:10.5px; background:#f3e8ff; color:#6d28d9; padding:0 4px; border-radius:4px;">แก้</span>' : ''} &nbsp;|&nbsp; ออก: <b class="mono" style="color:${outChanged ? '#6d28d9' : '#0f172a'};">${esc(c.last_out || '-')}</b>${outChanged ? ' <span style="font-size:10.5px; background:#f3e8ff; color:#6d28d9; padding:0 4px; border-radius:4px;">แก้</span>' : ''}</div>
+              <div style="font-size:11px; color:var(--muted); margin-top:2px;">สถานะ: <b>${c.isOffsite ? 'ทำงานนอกสถานที่ (ไม่หัก 10 บ.)' : 'แก้เวลาปกติ'}</b></div>
+            </div>
+          </div>
+          ${corrRows}
+        </div>`;
+      } else if (rawScans.length) {
+        compareHtml = `<div style="font-size:11.5px; color:var(--text-2); background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:6px 10px; margin-bottom:10px;">
+          🖐️ ข้อมูลสแกนนิ้วจริงจากเครื่อง (${rawScans.length} ครั้ง): <b class="mono">${esc(rawScans.join(', '))}</b> <span style="color:var(--green);">• ไม่มีการแก้ไขโดยแอดมิน</span>
+        </div>`;
+      }
+
       const evHtml = ev.length
         ? `<div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:14px; display:grid; gap:4px; font-size:12.5px; line-height:1.45;">${ev.join('')}</div>`
         : `<div style="font-size:12.5px; color:var(--muted); margin-bottom:12px;">ไม่มีใบลา โอที หรือเหตุการณ์พิเศษในวันนี้</div>`;
@@ -1096,7 +1136,7 @@
           <h3 style="margin:0;">${esc(fullName)} • ${esc(shortDate(c.date))}</h3>
           ${c.status ? `<span class="pill ${c.isOffsite ? 'pill-blue' : c.isCorrected ? 'pill-violet' : c.flags ? 'pill-amber' : c.absent_min > 0 ? 'pill-red' : 'pill-green'}">${esc(c.status)}</span>` : ''}
         </div>
-        ${kpiHtml}${evHtml}${editFormHtml}
+        ${kpiHtml}${compareHtml}${evHtml}${editFormHtml}
         <div class="modal-actions" style="justify-content:space-between; margin-top:14px;">
           <button class="btn btn-ghost btn-sm" data-act="person">👤 ดูรายคนทั้งเดือน</button>
           <div style="display:flex; gap:8px;">
