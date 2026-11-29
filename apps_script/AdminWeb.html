@@ -1058,7 +1058,7 @@
         WAITING_MEDICAL_CERT: 'รอใบรับรองแพทย์'
       };
       const FLAG_TH = {
-        OT_CAPPED: 'สแกนออกไม่ตรงกับ OT ที่อนุมัติ',
+        OT_CAPPED: 'เวลาสแกนไม่ครบตามช่วง OT ที่อนุมัติ',
         OT_NO_SCAN: 'มี OT อนุมัติแต่ไม่พบสแกนเข้า-ออกครบ',
         LEAVE_SCAN_CONFLICT: 'มีทั้งใบลาเต็มวันและสแกนนิ้วในวันเดียวกัน',
         ODD_SCAN: 'สแกนนิ้วไม่ครบ (ขาดเข้าหรือออก)',
@@ -1119,6 +1119,30 @@
         : emptyState('🗂️', 'ไม่มีใบลาหรือโอทีในเดือนนี้');
     }
 
+    function parseHmMin(hmStr) {
+      if (!hmStr) return null;
+      const m = String(hmStr).match(/^(\d{1,2}):(\d{2})/);
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    }
+
+    function calcOtRowPaid(o, dr) {
+      if (o.status !== 'APPROVED') return '-';
+      const reqMin = Math.round(Number(o.approved_hours || o.requested_hours || 0) * 60);
+      if (String(o.actual_start || '') === 'OFFSITE_OVERRIDE') {
+        return Number((reqMin / 60).toFixed(2));
+      }
+      const inMin = parseHmMin(dr && dr.first_in);
+      const outMin = parseHmMin(dr && dr.last_out);
+      if (inMin === null || outMin === null) return 0;
+      const ws = parseHmMin(o.approved_start || o.requested_start);
+      let we = parseHmMin(o.approved_end || o.requested_end);
+      if (ws === null || we === null) return 0;
+      if (we <= ws) we += 24 * 60;
+      const overlap = Math.max(0, Math.min(outMin, we) - Math.max(inMin, ws));
+      const paidMin = Math.min(reqMin, overlap);
+      return Number((paidMin / 60).toFixed(2));
+    }
+
     function showPersonDetail(kind) {
       if (!PERSON_DATA) return;
       const d = PERSON_DATA, empName = d.employee.name;
@@ -1130,12 +1154,14 @@
           <tbody>${d.ots.map(o => {
             const dr = dailyMap[o.ot_date] || {};
             const tRange = (o.approved_start && o.approved_end) ? `${o.approved_start}–${o.approved_end}` : `${o.requested_start}–${o.requested_end}`;
+            const offNote = o.actual_start === 'OFFSITE_OVERRIDE' ? '<div style="font-size:11px; color:var(--green);">จ่ายเต็มนอกสถานที่</div>' : '';
+            const paidVal = calcOtRowPaid(o, dr);
             return `<tr>
               <td class="mono">${esc(shortDate(o.ot_date))}</td>
-              <td class="mono">${esc(tRange)}</td>
+              <td class="mono">${esc(tRange)}${offNote}</td>
               <td>${esc(o.job_reference || '-')}</td>
               <td class="num">${esc(o.approved_hours || o.requested_hours)}</td>
-              <td class="num"><b>${esc(dr.ot_paid_hours !== undefined ? dr.ot_paid_hours : '-')}</b></td>
+              <td class="num"><b>${esc(paidVal)}</b></td>
               <td><span class="pill pill-gray">${esc(o.status)}</span></td>
             </tr>`;
           }).join('')}</tbody></table></div>` : emptyState('⏰', 'ไม่มีรายการ OT ในเดือนนี้');
@@ -1864,7 +1890,9 @@
             <thead><tr><th>วันที่</th><th>เวลาที่ขอ/อนุมัติ</th><th>งาน</th><th class="num">อนุมัติ (ชม.)</th><th class="num">จ่ายจริง (ชม.)</th><th>สถานะ</th></tr></thead>
             <tbody>${ots.map(o => {
               const dr = dailyMap[o.ot_date] || {};
-              return `<tr><td class="mono">${esc(shortDate(o.ot_date))}</td><td class="mono">${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)}</td><td>${esc(o.job_reference || '-')}</td><td class="num">${esc(o.approved_hours || o.requested_hours)}</td><td class="num"><b>${esc(dr.ot_paid_hours !== undefined ? dr.ot_paid_hours : '-')}</b></td><td><span class="pill pill-gray">${esc(o.status)}</span></td></tr>`;
+              const offNote = o.actual_start === 'OFFSITE_OVERRIDE' ? '<div style="font-size:11px; color:var(--green);">จ่ายเต็มนอกสถานที่</div>' : '';
+              const paidVal = calcOtRowPaid(o, dr);
+              return `<tr><td class="mono">${esc(shortDate(o.ot_date))}</td><td class="mono">${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)}${offNote}</td><td>${esc(o.job_reference || '-')}</td><td class="num">${esc(o.approved_hours || o.requested_hours)}</td><td class="num"><b>${esc(paidVal)}</b></td><td><span class="pill pill-gray">${esc(o.status)}</span></td></tr>`;
             }).join('')}</tbody></table></div>` : emptyState('⏰', 'ไม่มีรายการ OT ในเดือนนี้');
           modal({ title: `💪 รายละเอียดโอที • ${empName}`, body: `จ่ายจริงรวม ${s.totalOtPaid || 0} ชม. จากที่อนุมัติ ${s.totalOtApproved || 0} ชม.`, html: syncBanner + rows, wide: true, hideConfirm: true });
           return;
