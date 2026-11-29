@@ -213,7 +213,7 @@ function repoCacheGet(key, ttlSec, loader) {
 
 function repoClearCache() {
   try {
-    CacheService.getScriptCache().removeAll(['cache_settings', 'cache_settings_v2', 'cache_employees', 'cache_holidays', 'cache_holidays_map']);
+    CacheService.getScriptCache().removeAll(['cache_settings', 'cache_settings_v2', 'cache_settings_v3', 'cache_employees', 'cache_holidays', 'cache_holidays_map']);
   } catch (_) {}
 }
 
@@ -221,18 +221,18 @@ function repoGetSettings() {
   // One-time migration (รันก่อนอ่าน cache เพื่อให้มีผลทันทีไม่ติด cache เก่า)
   try {
     const props = PropertiesService.getScriptProperties();
-    if (props.getProperty('MIGRATED_GRACE_LATE_5') !== '1') {
+    if (props.getProperty('MIGRATED_GRACE_LATE_5_V2') !== '1') {
       const { sheet, rows } = repoReadAll(SHEETS.SETTINGS);
       const hit = rows.find(r => String(r.key).trim() === 'GRACE_LATE_MINUTES');
       if (hit && (String(hit.value).trim() === '0' || String(hit.value).trim() === '')) {
-        sheet.getRange(hit._rowNumber, 2).setValue('5');
+        sheet.getRange(hit._rowIndex, 2).setValue('5');
       }
-      props.setProperty('MIGRATED_GRACE_LATE_5', '1');
+      props.setProperty('MIGRATED_GRACE_LATE_5_V2', '1');
       repoClearCache();
     }
   } catch (_) {}
 
-  return repoCacheGet('cache_settings_v2', 300, function () {
+  return repoCacheGet('cache_settings_v3', 300, function () {
     const out = Object.assign({}, DEFAULT_SETTINGS);
     const { rows } = repoReadAll(SHEETS.SETTINGS);
     rows.forEach(r => {
