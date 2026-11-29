@@ -520,6 +520,14 @@ function quickOt(hours) {
   updateOtTotal();
 }
 
+function quickOt2(hours) {
+  const s = $('otStart2').value || '06:00';
+  const [h, m] = s.split(':').map(Number);
+  const total = (h * 60 + m + hours * 60) % 1440;
+  $('otEnd2').value = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  updateOtTotal();
+}
+
 function renderJobSuggest() {
   const jobs = [...new Set((DATA.ots || []).map(o => o.job_reference).filter(Boolean))].slice(0, 10);
   $('jobSuggest').innerHTML = jobs.map(j => `<option value="${esc(j)}"></option>`).join('');
