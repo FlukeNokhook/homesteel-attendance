@@ -848,7 +848,7 @@
 
     window.addEventListener('load', () => {
       $('monthPicker').value = ymNow();
-      $('monthPicker').addEventListener('change', () => loadInit());
+      $('monthPicker').addEventListener('change', () => { updatePageHeader(); loadInit(); });
       $('empSelect').addEventListener('change', () => loadPerson());
       $('adminSecretInput').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
       $('importInput').addEventListener('input', () => {
@@ -858,6 +858,13 @@
       document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
       if (SECRET) loadInit(true);
     });
+
+    function updatePageHeader() {
+      const meta = TAB_META[STATE.currentTab || 'overview'];
+      if (!meta) return;
+      $('pageTitle').textContent = meta[0];
+      $('pageSub').textContent = meta[1] + ' • ' + ymLabel($('monthPicker').value);
+    }
 
     function login() { const v = $('adminSecretInput').value.trim(); if (!v) return; SECRET = v; $('loginBtn').disabled = true; loadInit(true); }
     function logout() { sessionStorage.removeItem('hs_admin'); SECRET = ''; location.reload(); }
@@ -880,6 +887,7 @@
         $('unlockBtn').classList.toggle('hidden', !STATE.locked);
 
         renderEmpSelect();
+        updatePageHeader();
         renderOverview(res.overview);
         renderPending(res.pendingVacations, res.pendingOTs, res.unackLeaves);
         if (STATE.currentTab === 'matrix') loadMatrix();
@@ -899,8 +907,7 @@
       STATE.currentTab = tab;
       document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
       Object.keys(TAB_META).forEach(t => $('tab-' + t).classList.toggle('hidden', t !== tab));
-      $('pageTitle').textContent = TAB_META[tab][0];
-      $('pageSub').textContent = TAB_META[tab][1] + ' • ' + ymLabel($('monthPicker').value);
+      updatePageHeader();
       if (tab === 'matrix') loadMatrix();
       if (tab === 'person') loadPerson();
       if (tab === 'payroll') { loadPayroll(); loadBonuses(); }
