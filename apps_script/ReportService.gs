@@ -789,15 +789,17 @@ function getMonthlyMatrix(yearMonth) {
   try {
     repoReadAll(SHEETS.AUDIT_LOG).rows.forEach(a => {
       if (String(a.action || '') !== 'CORRECT_ATTENDANCE') return;
-      const recId = String(a.record_id || '');
+      const recId = String(a.target_id || a.record_id || '');
       if (recId.indexOf('|' + yearMonth) === -1) return;
       let bef = null, aft = null;
-      try { bef = a.before_json ? JSON.parse(String(a.before_json)) : null; } catch (_) {}
-      try { aft = a.after_json ? JSON.parse(String(a.after_json)) : null; } catch (_) {}
+      const rawBef = a.before !== undefined ? a.before : a.before_json;
+      const rawAft = a.after !== undefined ? a.after : a.after_json;
+      try { bef = rawBef ? JSON.parse(String(rawBef)) : null; } catch (_) {}
+      try { aft = rawAft ? JSON.parse(String(rawAft)) : null; } catch (_) {}
       if (!corrByKey[recId]) corrByKey[recId] = [];
       corrByKey[recId].push({
         timestamp: String(a.timestamp || ''),
-        actor: String(a.actor || 'admin'),
+        actor: String(a.who || a.actor || 'admin'),
         before_in: bef ? String(bef.first_in || '') : '',
         before_out: bef ? String(bef.last_out || '') : '',
         after_in: aft ? String(aft.first_in || '') : '',
