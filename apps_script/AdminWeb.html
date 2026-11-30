@@ -506,16 +506,6 @@
           </div>
           <div id="importResult" style="margin-top:14px;"></div>
         </div>
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h3 class="card-title">🧪 นำเข้าข้อมูลทดสอบเดือน ก.ย. 2026 (จากชีต Attendant)</h3>
-              <div class="card-sub">นำเข้าใบลา (23 รายการ), คำขอ OT (31 รายการ), และแก้เวลาไฟดับ/นอกสถานที่/วันที่ 21 อัตโนมัติ (ข้ามรายการซ้ำ ไม่กระทบสแกนดิบ)</div>
-            </div>
-            <button id="seedSepBtn" class="btn btn-soft-blue" onclick="runSeedSep2026()">🧪 นำเข้าข้อมูล ก.ย. 2026</button>
-          </div>
-          <div id="seedSepResult"></div>
-        </div>
       </section>
 
       <!-- Tab: Payroll & Pay Slip -->
@@ -1903,34 +1893,6 @@
         $('importInput').value = '';
         loadInit();
       } catch (err) { toast(err.message, 'error'); }
-    }
-
-    async function runSeedSep2026() {
-      const ok = await modal({
-        title: 'นำเข้าข้อมูลทดสอบ ก.ย. 2026 (จากชีต Attendant)?',
-        body: 'ระบบจะเพิ่มใบลา (23 รายการ), คำขอ OT (31 รายการ), คำนวณรายวันใหม่ และบันทึกการแก้ไขเวลา (ไฟดับวันที่ 11, ไม่มีกุญแจวันที่ 21, งานนอกสถานที่/เหมา) โดยไม่ลบหรือแก้ข้อมูลสแกนดิบครับ',
-        confirmText: '🧪 ยืนยันนำเข้าข้อมูล ก.ย. 2026',
-        confirmClass: 'btn-primary'
-      });
-      if (!ok) return;
-      const btn = $('seedSepBtn');
-      if (btn) btn.disabled = true;
-      try {
-        toast('กำลังนำเข้าข้อมูล ก.ย. 2026 และคำนวณใหม่ (อาจใช้เวลา ~15–25 วินาที)...', 'info');
-        const res = await call('adminSeedSep2026');
-        $('seedSepResult').innerHTML = `<div class="callout"><span>✅</span><div>
-          <b>นำเข้าข้อมูล ก.ย. 2026 เรียบร้อยแล้ว!</b><br>
-          • ใบลา: เพิ่มใหม่ <b>${res.leavesAdded}</b> (ข้ามซ้ำ ${res.leavesSkipped})<br>
-          • คำขอ OT: เพิ่มใหม่ <b>${res.otsAdded}</b> (ข้ามซ้ำ ${res.otsSkipped})<br>
-          • แก้ไขเวลา (ไฟดับ/วันที่ 21/นอกสถานที่): <b>${res.correctionsApplied}</b> รายการ (ข้ามที่ตรงแล้ว ${res.correctionsSkipped})
-          ${res.missingEmployees && res.missingEmployees.length ? `<br><span style="color:var(--red);">ไม่พบชื่อเล่นในทะเบียน: ${esc(res.missingEmployees.join(', '))}</span>` : ''}
-        </div></div>`;
-        toast('นำเข้าข้อมูล ก.ย. 2026 เรียบร้อยแล้ว!', 'success');
-        $('monthPicker').value = '2026-09';
-        updatePageHeader();
-        loadInit();
-      } catch (err) { toast(err.message, 'error'); }
-      finally { if (btn) btn.disabled = false; }
     }
 
     async function recomputeMonth() {

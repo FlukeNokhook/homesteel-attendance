@@ -351,8 +351,3 @@ function adminSyncAccountingSummary(adminSecret, yearMonth) {
   verifyAdminSecret(adminSecret);
   return withScriptLock(() => updateMonthlyAccountingSummary(yearMonth, 'ADMIN'));
 }
-
-function adminSeedSep2026(adminSecret) {
-  verifyAdminSecret(adminSecret);
-  return withScriptLock(() => seedSep2026FromAttendant('ADMIN'));
-}

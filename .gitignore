@@ -8,7 +8,7 @@
 *.pdf
 
 # ไฟล์ตั้งค่าเฉพาะเครื่องและรหัสลับ
-apps_script/.clasp.json
+apps_script/.clasp*.json
 .env
 *.env
 *.db
