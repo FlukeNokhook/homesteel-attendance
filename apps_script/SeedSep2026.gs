@@ -283,7 +283,7 @@ function seedSep2026FromAttendant(actor) {
       correctionsSkipped++;
       return;
     }
-    correctAttendance(workDate, String(emp.employee_id), newIn, newOut, note, reason, actor || 'admin');
+    adminCorrectDaily(workDate, String(emp.employee_id), newIn, newOut, note, reason, actor || 'admin');
     correctionsApplied++;
   });
 
