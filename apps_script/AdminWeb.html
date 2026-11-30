@@ -31,7 +31,7 @@
     .login-card p { color: var(--text-2); margin: 0 0 22px; }
 
     .app { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
-    .sidebar { background: var(--brand-dark); color: #cbd5e1; padding: 20px 14px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 0; height: 100vh; }
+    .sidebar { background: var(--brand-dark); color: #cbd5e1; padding: 20px 14px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
     .brand { display: flex; align-items: center; gap: 12px; padding: 4px 8px 20px; }
     .brand .logo { width: 40px; height: 40px; font-size: 20px; border-radius: 11px; }
     .brand-name { color: #fff; font-weight: 700; font-size: 16px; line-height: 1.2; }
@@ -270,6 +270,41 @@
     .toast { background: var(--text); color: #fff; padding: 12px 16px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.2); display: flex; gap: 10px; align-items: center; max-width: 380px; }
     .toast.error { background: #991b1b; }
     .toast.success { background: #166534; }
+    .toast .toast-act { margin-left: 8px; background: rgba(255,255,255,.18); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 8px; padding: 3px 10px; font-weight: 700; cursor: pointer; font-size: 12.5px; white-space: nowrap; }
+    .toast .toast-act:hover { background: rgba(255,255,255,.3); }
+
+    .nav-group { margin: 14px 12px 4px; font-size: 10.5px; letter-spacing: .06em; font-weight: 700; color: #64748b; text-transform: uppercase; }
+    .nav-item .count.red { background: var(--red); }
+
+    .checklist { display: grid; gap: 8px; margin-top: 4px; }
+    .ck-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: #fff; font-size: 13.5px; }
+    .ck-row .ck-ico { width: 22px; text-align: center; font-size: 16px; }
+    .ck-row .ck-txt { flex: 1; }
+    .ck-row .ck-txt small { display: block; color: var(--text-2); font-size: 11.5px; }
+    .ck-row.ok { background: #f0fdf4; border-color: #bbf7d0; }
+    .ck-row.warn { background: #fffbeb; border-color: #fde68a; }
+    .ck-row.bad { background: #fef2f2; border-color: #fecaca; }
+    .ck-progress { height: 6px; border-radius: 99px; background: #e2e8f0; overflow: hidden; margin: 8px 0 12px; }
+    .ck-progress > i { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #16a34a); transition: width .3s; }
+
+    .more-menu { position: relative; display: inline-block; }
+    .more-menu > summary { list-style: none; cursor: pointer; }
+    .more-menu > summary::-webkit-details-marker { display: none; }
+    .more-menu .more-pop { position: absolute; right: 0; top: calc(100% + 6px); background: #fff; border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 30px rgba(15,23,42,.14); padding: 6px; min-width: 220px; z-index: 30; display: grid; gap: 2px; }
+    .more-menu .more-pop button { background: none; border: none; text-align: left; padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--text); width: 100%; }
+    .more-menu .more-pop button:hover { background: var(--surface-2); }
+
+    .reason-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .reason-chip { border: 1px solid var(--border); background: #fff; color: var(--text-2); padding: 4px 11px; border-radius: 99px; font-size: 12px; cursor: pointer; font-weight: 600; }
+    .reason-chip:hover { border-color: var(--brand); color: var(--brand); }
+    .day-nav { display: inline-flex; align-items: center; gap: 4px; }
+    .day-nav button { border: 1px solid var(--border); background: #fff; border-radius: 8px; width: 30px; height: 30px; cursor: pointer; font-size: 16px; line-height: 1; }
+    .day-nav button:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
+    .day-nav button:disabled { opacity: .35; cursor: default; }
+    .matrix-tbl th.mx-today { background: #f59e0b !important; color: #111827 !important; }
+    .matrix-tbl td.mx-today-col { box-shadow: inset 2px 0 0 #f59e0b, inset -2px 0 0 #f59e0b; }
+    .mx-filter { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--text-2); cursor: pointer; padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+    .mx-filter input { width: 15px; height: 15px; }
 
     .mobile-nav { display: none; }
     @media (max-width: 900px) {
@@ -317,13 +352,17 @@
         </div>
         <div><div class="brand-name">HomesteelKK</div><div class="brand-sub">ระบบเวลา ลา และโอที</div></div>
       </div>
-      <button class="nav-item active" data-tab="overview"><span class="ico">📊</span>ภาพรวม & Exception</button>
-      <button class="nav-item" data-tab="matrix"><span class="ico">🗓️</span>ตารางเวลาทั้งเดือน</button>
-      <button class="nav-item" data-tab="person"><span class="ico">👤</span>ตรวจสอบรายคน</button>
+      <div class="nav-group">งานประจำวัน</div>
+      <button class="nav-item active" data-tab="overview"><span class="ico">📊</span>ภาพรวม & ต้องตรวจสอบ <span class="count red hidden" data-exc-count>0</span></button>
       <button class="nav-item" data-tab="pending"><span class="ico">⏳</span>อนุมัติ / รับทราบ <span class="count hidden" data-pending-count>0</span></button>
       <button class="nav-item" data-tab="import"><span class="ico">📥</span>นำเข้าเวลาสแกนนิ้ว</button>
+      <div class="nav-group">ตรวจสอบเวลา</div>
+      <button class="nav-item" data-tab="matrix"><span class="ico">🗓️</span>ตารางเวลาทั้งเดือน</button>
+      <button class="nav-item" data-tab="person"><span class="ico">👤</span>ตรวจสอบรายคน</button>
+      <div class="nav-group">สิ้นเดือน</div>
       <button class="nav-item" data-tab="payroll"><span class="ico">💰</span>เงินเดือน & สลิป</button>
-      <button class="nav-item" data-tab="close"><span class="ico">🔒</span>ปิดงวด & Export</button>
+      <button class="nav-item" data-tab="close"><span class="ico">🔒</span>ปิดงวด & ส่งออกไฟล์</button>
+      <div class="nav-group">ระบบ</div>
       <button class="nav-item" data-tab="settings"><span class="ico">⚙️</span>ตั้งค่าระบบ</button>
       <div class="sidebar-foot">
         <button class="nav-item" onclick="logout()"><span class="ico">↩</span>ออกจากระบบ</button>
@@ -333,7 +372,7 @@
     <main class="main">
       <div class="topbar">
         <div>
-          <h2 id="pageTitle" class="page-title">ภาพรวม & Exception List</h2>
+          <h2 id="pageTitle" class="page-title">ภาพรวม & ต้องตรวจสอบ</h2>
           <div id="pageSub" class="page-sub">สรุปข้อมูลและเคสที่ควรตรวจสอบก่อนปิดงวด</div>
         </div>
         <div class="top-controls">
@@ -346,10 +385,21 @@
       <!-- Tab: Overview -->
       <section id="tab-overview">
         <div id="overviewStats" class="stats"></div>
+        <div class="card" id="monthChecklistCard">
+          <div class="card-head" style="margin-bottom:0;">
+            <div>
+              <h3 class="card-title">✅ เช็กลิสต์ก่อนปิดงวด</h3>
+              <div id="checklistSub" class="card-sub"></div>
+            </div>
+            <button class="btn btn-ghost btn-sm" onclick="switchTab('close')">ไปหน้าปิดงวด ›</button>
+          </div>
+          <div class="ck-progress"><i id="checklistBar" style="width:0%"></i></div>
+          <div id="checklistBody" class="checklist"></div>
+        </div>
         <div class="card">
           <div class="card-head">
             <div>
-              <h3 class="card-title">Exception List (รายการที่ควรตรวจสอบ)</h3>
+              <h3 class="card-title">รายการที่ต้องตรวจสอบ</h3>
               <div id="overviewUpdated" class="card-sub"></div>
             </div>
           </div>
@@ -366,11 +416,19 @@
               <h3 class="card-title">🗓️ ตารางเวลาทำงานทั้งเดือน (ทุกคน × วันที่ 1–31)</h3>
               <div class="card-sub">เอาเมาส์ชี้เพื่อดูสรุปย่อ • คลิกที่ช่องใดก็ได้เพื่อดูรายละเอียดและแก้ไขเวลาจบในหน้าเดียว</div>
             </div>
-            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-              <button id="mxModeCompact" class="btn btn-primary btn-sm" onclick="setMatrixMode('compact')">📌 แบบกระชับ</button>
-              <button id="mxModeDetailed" class="btn btn-ghost btn-sm" onclick="setMatrixMode('detailed')">📊 แบบละเอียด (เข้า/ออก/OT)</button>
-              <button class="btn btn-soft-blue btn-sm" onclick="downloadAttendanceMatrixExcel()">⬇️ Export Excel</button>
-              <button class="btn btn-ghost btn-sm" onclick="loadMatrix()">🔄 รีเฟรชตาราง</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <label class="mx-filter" title="ซ่อนคนที่ไม่มีปัญหา เหลือเฉพาะคนที่มีลืมสแกน/ขาด/สาย/ต้องแก้"><input id="mxOnlyIssues" type="checkbox" onchange="renderMatrix()" /> แสดงเฉพาะคนที่มีปัญหา</label>
+              <span style="display:inline-flex; gap:0;">
+                <button id="mxModeCompact" class="btn btn-primary btn-sm" style="border-radius:8px 0 0 8px;" onclick="setMatrixMode('compact')">📌 กระชับ</button>
+                <button id="mxModeDetailed" class="btn btn-ghost btn-sm" style="border-radius:0 8px 8px 0;" onclick="setMatrixMode('detailed')">📊 ละเอียด</button>
+              </span>
+              <details class="more-menu">
+                <summary class="btn btn-ghost btn-sm">⋯ เพิ่มเติม</summary>
+                <div class="more-pop">
+                  <button onclick="this.closest('details').removeAttribute('open'); downloadAttendanceMatrixExcel()">⬇️ ส่งออกเป็น Excel</button>
+                  <button onclick="this.closest('details').removeAttribute('open'); loadMatrix()">🔄 รีเฟรชตาราง</button>
+                </div>
+              </details>
             </div>
           </div>
           <div class="legend">
@@ -691,7 +749,7 @@
       <section id="tab-close" class="hidden">
         <div class="callout warn">
           <span>⚠️</span>
-          <div>ขั้นตอนสิ้นเดือน: ตรวจ <b>Exception List</b> → ตรวจ <b>อนุมัติ/รับทราบ</b> → กด <b>ปิดงวด (Lock)</b> → ดาวน์โหลดไฟล์วางใน Excel เงินเดือน</div>
+          <div>ขั้นตอนสิ้นเดือน: ตรวจ <b>รายการที่ต้องตรวจสอบ</b> → ตรวจ <b>อนุมัติ/รับทราบ</b> → กด <b>ปิดและล็อกงวด</b> → ดาวน์โหลดไฟล์ไปใช้ใน Excel เงินเดือน</div>
         </div>
         <div class="steps">
           <div class="step">
@@ -705,8 +763,13 @@
             <h4>Export สำหรับ Excel</h4>
             <p>ส่งออกตาราง <b>รายงานเข้า-ออกงาน (4 แถว/คน แบบ Excel เดิมพร้อมสี)</b>, <b>Time Clock</b> และ <b>สรุปวันลา/โอที</b></p>
             <button class="btn btn-primary" onclick="downloadAttendanceMatrixExcel()">📊 รายงานเข้า-ออกงาน (Excel)</button>
-            <button class="btn btn-success" onclick="downloadTimeClock()">⬇️ Time Clock (CSV)</button>
-            <button class="btn btn-soft-blue" onclick="downloadLeaveOtSummary()">⬇️ สรุปลา/โอทีรายคน (CSV)</button>
+            <details class="more-menu" style="margin-top:6px;">
+              <summary class="btn btn-ghost btn-sm">⋯ ไฟล์อื่นๆ</summary>
+              <div class="more-pop">
+                <button onclick="this.closest('details').removeAttribute('open'); downloadTimeClock()">⬇️ Time Clock (CSV)</button>
+                <button onclick="this.closest('details').removeAttribute('open'); downloadLeaveOtSummary()">⬇️ สรุปลา/โอทีรายคน (CSV)</button>
+              </div>
+            </details>
           </div>
           <div class="step">
             <div class="step-num">3</div>
@@ -782,8 +845,9 @@
       </section>
     </main>
 
-    <nav class="mobile-nav" style="grid-template-columns:repeat(7,1fr);">
-      <button class="active" data-tab="overview"><span class="ico">📊</span>ภาพรวม</button>
+    <nav class="mobile-nav" style="grid-template-columns:repeat(8,1fr);">
+      <button class="active" data-tab="overview"><span class="ico">📊</span>ภาพรวม<span class="dot hidden" data-exc-count>0</span></button>
+      <button data-tab="matrix"><span class="ico">🗓️</span>ตาราง</button>
       <button data-tab="person"><span class="ico">👤</span>รายคน</button>
       <button data-tab="pending"><span class="ico">⏳</span>อนุมัติ<span class="dot hidden" data-pending-count>0</span></button>
       <button data-tab="import"><span class="ico">📥</span>นำเข้า</button>
@@ -797,13 +861,13 @@
 
   <script>
     const TAB_META = {
-      overview: ['ภาพรวม & Exception List', 'สรุปข้อมูลและเคสที่ควรตรวจสอบก่อนปิดงวด'],
+      overview: ['ภาพรวม & ต้องตรวจสอบ', 'สรุปข้อมูลและเคสที่ควรตรวจสอบก่อนปิดงวด'],
       matrix: ['ตารางเวลาทั้งเดือน', 'ภาพรวมการเข้า-ออกงานของทุกคนในหน้าเดียว แยกสีดูง่าย'],
       person: ['ตรวจสอบรายคน', 'เลือกพนักงานเพื่อตรวจเวลาเข้า-ออก ใบลา โอที และแก้ไขเวลา'],
       pending: ['อนุมัติ / รับทราบ', 'อนุมัติลาพักร้อน-โอที และกดรับทราบใบลากิจ-ลาป่วย'],
       import: ['นำเข้าเวลาสแกนนิ้ว', 'สำหรับช่วงที่ดึงข้อมูลแบบ Manual'],
       payroll: ['เงินเดือน & สลิป', 'เชื่อม Google Sheet เงินเดือน แก้ไขรายได้/รายการหัก และพิมพ์สลิป'],
-      close: ['ปิดงวด & Export', 'ส่งออกไฟล์เข้า Excel เงินเดือนและล็อกงวด'],
+      close: ['ปิดงวด & ส่งออกไฟล์', 'ส่งออกไฟล์เข้า Excel เงินเดือนและล็อกงวด'],
       settings: ['ตั้งค่าระบบ', 'จัดการวันหยุดนักขัตฤกษ์และการตั้งค่าอื่นๆ ของระบบ']
     };
     const DOW = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
@@ -848,13 +912,30 @@
           .withFailureHandler(e => { setLoading(false); reject(e); })[fn](SECRET, ...args);
       });
     }
-    function toast(msg, type = '') {
+    function toast(msg, type = '', action = null) {
       const el = document.createElement('div');
       el.className = 'toast ' + type;
       el.innerHTML = `<span>${type === 'error' ? '⚠️' : type === 'success' ? '✅' : 'ℹ️'}</span><span>${esc(msg)}</span>`;
+      if (action && action.label && typeof action.onClick === 'function') {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'toast-act'; b.textContent = action.label;
+        b.onclick = () => { el.remove(); action.onClick(); };
+        el.appendChild(b);
+      }
       $('toastWrap').appendChild(el);
-      setTimeout(() => el.remove(), 4200);
+      setTimeout(() => el.remove(), action ? 8000 : 4200);
     }
+
+    // แปลสถานะภาษาอังกฤษในฐานข้อมูลให้เป็นภาษาไทยที่แอดมินอ่านง่าย
+    const STATUS_TH_MAP = {
+      PENDING: 'รออนุมัติ', APPROVED: 'อนุมัติแล้ว', REJECTED: 'ไม่อนุมัติ', CANCELLED: 'ยกเลิก',
+      RECORDED: 'บันทึกแล้ว', ACKNOWLEDGED: 'รับทราบแล้ว',
+      ACKNOWLEDGED_PAID: 'รับทราบ (ใช้สิทธิ์ได้)', ACKNOWLEDGED_UNPAID: 'รับทราบ (ไม่ใช้สิทธิ์)',
+      WAITING_MEDICAL_CERT: 'รอใบรับรองแพทย์',
+      NORMAL: 'ปกติ', EXCEPTION: 'ต้องตรวจสอบ', CORRECTED: 'แก้ไขแล้ว', RESOLVED: 'ตรวจแล้ว',
+      ABSENT: 'ขาดงาน', OFF: 'วันหยุด', UPCOMING: 'ยังไม่ถึงวัน'
+    };
+    const thStatus = s => STATUS_TH_MAP[String(s || '').toUpperCase()] || String(s || '');
     function modal({ title, body = '', html = '', confirmText = 'ยืนยัน', confirmClass = 'btn-primary', input = false, inputPlaceholder = '', wide = false, hideConfirm = false }) {
       return new Promise(resolve => {
         const root = $('modalRoot');
@@ -918,6 +999,7 @@
         updatePageHeader();
         renderOverview(res.overview);
         renderPending(res.pendingVacations, res.pendingOTs, res.unackLeaves);
+        updateChecklist(res);
         if (STATE.currentTab === 'matrix') loadMatrix();
         if (STATE.currentTab === 'person') loadPerson();
         if (STATE.currentTab === 'payroll') { loadPayroll(); loadBonuses(); if (!$('psub-commission').classList.contains('hidden')) loadCommission(); }
@@ -971,21 +1053,28 @@
         return;
       }
       const isDet = MATRIX_MODE === 'detailed';
-      const thDays = res.dayHeaders.map(d => `<th title="${esc(d.holidayName || d.date)}">${d.day}<br><span style="font-weight:400;opacity:.85;">${d.dow}</span></th>`).join('');
+      const onlyIssues = !!($('mxOnlyIssues') && $('mxOnlyIssues').checked);
+      const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const thDays = res.dayHeaders.map(d => `<th class="${d.date === todayIso ? 'mx-today' : ''}" title="${esc(d.holidayName || d.date)}${d.date === todayIso ? ' (วันนี้)' : ''}">${d.day}<br><span style="font-weight:400;opacity:.85;">${d.dow}</span></th>`).join('');
+      const hasIssue = r => r.cells.some(c => ['missed', 'absent', 'late'].indexOf(c.type) !== -1 || (c.flags && String(c.flags).trim()) || (c.type !== 'offsite' && c.type !== 'corrected' && c.subTags && c.subTags.some(t => String(t).indexOf('สาย') === 0)));
+      let shownCount = 0;
       const body = res.rows.map((r, rIdx) => {
+        if (onlyIssues && !hasIssue(r)) return '';
+        shownCount++;
         const tds = r.cells.map((c, cIdx) => {
+          const todayCls = c.date === todayIso ? ' mx-today-col' : '';
           const click = c.isFuture ? '' : `onclick="openMatrixDayModal(${rIdx},${cIdx})"`;
           const titleAttr = `title="${esc(r.nickname)} (${esc(shortDate(c.date))}): ${esc(c.tip)}"`;
           if (!isDet) {
             const subHtml = (c.subTags && c.subTags.length) ? `<span class="mx-sub">${esc(c.subTags.join(' • '))}</span>` : '';
             const otHtml = c.otText ? `<span class="mx-ot">${esc(c.otText)}</span>` : '';
-            return `<td class="mx-cell mx-${c.type}" ${titleAttr} ${click}>${esc(c.text)}${subHtml}${otHtml}</td>`;
+            return `<td class="mx-cell mx-${c.type}${todayCls}" ${titleAttr} ${click}>${esc(c.text)}${subHtml}${otHtml}</td>`;
           }
           // โหมดแบบละเอียด (เข้า / ออก / ชม.+OT แบบตาราง Excel)
           if (c.type === 'holiday' || c.type === 'sunday' || c.type === 'upcoming' || c.type === 'absent' || ((c.type === 'leave' || c.type === 'training') && !c.first_in && !c.last_out)) {
             const otHtml = c.otText ? `<span class="mx-ot">${esc(c.otText)}</span>` : '';
             const workH = c.work_minutes > 0 ? `<span class="mxd-meta">${roundNum(c.work_minutes / 60)}ชม.</span>` : '';
-            return `<td class="mx-cell mx-${c.type}" ${titleAttr} ${click}>${esc(c.text)}${workH}${otHtml}</td>`;
+            return `<td class="mx-cell mx-${c.type}${todayCls}" ${titleAttr} ${click}>${esc(c.text)}${workH}${otHtml}</td>`;
           }
           const inCls = c.late_min > 0 ? 'mxd-in-late' : '';
           const outCls = !c.last_out ? 'mxd-out-miss' : (c.isOffsite ? 'mxd-out-off' : (c.isCorrected ? 'mxd-out-corr' : ''));
@@ -995,7 +1084,7 @@
           const lvBadge = c.leaveTag ? `<span class="mxd-lv">${esc(c.leaveTag)}</span>` : '';
           const otBadge = c.ot_paid_hours > 0 ? `<span class="mxd-ot">OT${c.ot_paid_hours}</span>` : '';
           const cellBg = c.type === 'missed' ? 'mx-missed' : 'mx-normal';
-          return `<td class="mx-cell ${cellBg}" ${titleAttr} ${click}>
+          return `<td class="mx-cell ${cellBg}${todayCls}" ${titleAttr} ${click}>
             <span class="mxd-row ${inCls}">${esc(inText)}</span>
             <span class="mxd-row ${outCls}">${esc(outText)}</span>
             <span class="mxd-meta">${hrsTxt}${lvBadge}${otBadge}</span>
@@ -1004,7 +1093,11 @@
         const fullName = r.name + (r.nickname && r.nickname !== r.name ? ` (${r.nickname})` : '');
         return `<tr><td class="sticky-col"><a href="#" onclick="openPerson('${esc(r.employee_id)}');return false;" style="color:inherit;text-decoration:none;">${r.no}. ${esc(fullName)}</a></td>${tds}</tr>`;
       }).join('');
-      $('matrixWrap').innerHTML = `<table class="matrix-tbl${isDet ? ' detailed' : ''}"><thead><tr><th class="sticky-col">ชื่อ-สกุล (ชื่อเล่น)</th>${thDays}</tr></thead><tbody>${body}</tbody></table>`;
+      if (onlyIssues && shownCount === 0) {
+        $('matrixWrap').innerHTML = emptyState('🎉', 'ไม่มีใครมีปัญหาในเดือนนี้ (ติ๊ก "แสดงเฉพาะคนที่มีปัญหา" ออกเพื่อดูทุกคน)');
+        return;
+      }
+      $('matrixWrap').innerHTML = `<table class="matrix-tbl${isDet ? ' detailed' : ''}"><thead><tr><th class="sticky-col">ชื่อ-สกุล (ชื่อเล่น)${onlyIssues ? ` <span style="font-weight:400; opacity:.8;">• ${shownCount} คน</span>` : ''}</th>${thDays}</tr></thead><tbody>${body}</tbody></table>`;
     }
 
     function roundNum(v) {
@@ -1125,7 +1218,11 @@
             </div>
             <div class="grid-2">
               <div class="field"><label>หมายเหตุ (แสดงในตาราง)</label><input id="mcNote" class="input" value="${esc(cleanNote)}" placeholder="เช่น ไฟดับ / ลืมสแกนออก / ออกส่งของ" /></div>
-              <div class="field"><label>เหตุผลการแก้ไข (Audit Log) *</label><input id="mcReason" class="input" placeholder="ระบุเหตุผลการปรับแก้เวลา" /></div>
+              <div class="field"><label>เหตุผลการแก้ไข (Audit Log) *</label><input id="mcReason" class="input" placeholder="เลือกด้านล่าง หรือพิมพ์เอง" />
+                <div class="reason-chips">
+                  ${['ไฟดับ', 'ลืมสแกนออก', 'ลืมสแกนเข้า', 'เครื่องสแกนมีปัญหา', 'ออกส่งของ/นอกสถานที่', 'แก้ตามหลักฐาน/แจ้งแล้ว'].map(t => `<button type="button" class="reason-chip" onclick="document.getElementById('mcReason').value='${t}'; if(!document.getElementById('mcNote').value) document.getElementById('mcNote').value='${t}'; document.getElementById('mcReason').focus();">${t}</button>`).join('')}
+                </div>
+              </div>
             </div>
           </div>`;
 
@@ -1133,8 +1230,14 @@
       const fullName = r.name + (r.nickname && r.nickname !== r.name ? ` (${r.nickname})` : '');
       root.innerHTML = `<div class="modal-bg"><div class="modal wide">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-          <h3 style="margin:0;">${esc(fullName)} • ${esc(shortDate(c.date))}</h3>
-          ${c.status ? `<span class="pill ${c.isOffsite ? 'pill-blue' : c.isCorrected ? 'pill-violet' : c.flags ? 'pill-amber' : c.absent_min > 0 ? 'pill-red' : 'pill-green'}">${esc(c.status)}</span>` : ''}
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span class="day-nav">
+              <button type="button" data-act="prev" title="วันก่อนหน้า" ${cIdx <= 0 ? 'disabled' : ''}>‹</button>
+              <button type="button" data-act="next" title="วันถัดไป" ${(cIdx >= r.cells.length - 1 || r.cells[cIdx + 1].isFuture) ? 'disabled' : ''}>›</button>
+            </span>
+            <h3 style="margin:0;">${esc(fullName)} • ${esc(shortDate(c.date))}</h3>
+          </div>
+          ${c.status ? `<span class="pill ${c.isOffsite ? 'pill-blue' : c.isCorrected ? 'pill-violet' : c.flags ? 'pill-amber' : c.absent_min > 0 ? 'pill-red' : 'pill-green'}">${esc(thStatus(c.status))}</span>` : ''}
         </div>
         ${kpiHtml}${compareHtml}${evHtml}${editFormHtml}
         <div class="modal-actions" style="justify-content:space-between; margin-top:14px;">
@@ -1148,21 +1251,39 @@
       const close = () => { root.innerHTML = ''; };
       root.querySelector('[data-act="cancel"]').onclick = close;
       root.querySelector('[data-act="person"]').onclick = () => { close(); openPerson(r.employee_id); };
+      const prevBtn = root.querySelector('[data-act="prev"]');
+      const nextBtn = root.querySelector('[data-act="next"]');
+      if (prevBtn) prevBtn.onclick = () => openMatrixDayModal(rIdx, cIdx - 1);
+      if (nextBtn) nextBtn.onclick = () => openMatrixDayModal(rIdx, cIdx + 1);
       root.querySelector('.modal-bg').onclick = e => { if (e.target.classList.contains('modal-bg')) close(); };
       const okBtn = root.querySelector('[data-act="ok"]');
       if (okBtn) {
+        const submitOnEnter = e => { if (e.key === 'Enter') { e.preventDefault(); okBtn.click(); } };
+        ['mcIn', 'mcOut', 'mcNote', 'mcReason'].forEach(id => { const el = $(id); if (el) el.addEventListener('keydown', submitOnEnter); });
         okBtn.onclick = async () => {
           const reason = $('mcReason').value.trim();
-          if (!reason) { toast('กรุณาระบุเหตุผลการแก้ไขก่อนบันทึกครับ', 'error'); $('mcReason').focus(); return; }
+          if (!reason) { toast('กรุณาระบุเหตุผลการแก้ไขก่อนบันทึกครับ (กดปุ่มเหตุผลด่วนด้านล่างได้)', 'error'); $('mcReason').focus(); return; }
           const newIn = $('mcIn').value;
           const newOut = $('mcOut').value;
           const isOff = $('mcOffsite').checked;
           const rawN = $('mcNote').value.trim();
           const finalNote = isOff ? ('[นอกสถานที่]' + (rawN ? ' ' + rawN : '')) : rawN;
+          const prevSnap = { newIn: c.first_in || '', newOut: c.last_out || '', note: c.admin_note || '' };
+          const canUndo = !!(prevSnap.newIn && prevSnap.newOut);
           close();
           try {
             await call('adminCorrectAttendance', { workDate: c.date, employeeId: r.employee_id, newIn, newOut, note: finalNote, reason });
-            toast('บันทึกการแก้ไขเวลาเรียบร้อย', 'success');
+            const msg = `บันทึกแล้ว: ${r.nickname || r.name} ${shortDate(c.date)} เวลา ${newIn || '-'}–${newOut || '-'}${isOff ? ' (นอกสถานที่)' : ''}`;
+            toast(msg, 'success', canUndo ? {
+              label: '↩ เลิกทำ',
+              onClick: async () => {
+                try {
+                  await call('adminCorrectAttendance', { workDate: c.date, employeeId: r.employee_id, newIn: prevSnap.newIn, newOut: prevSnap.newOut, note: prevSnap.note, reason: 'เลิกทำการแก้ไขก่อนหน้า' });
+                  toast('คืนค่าเวลาเดิมเรียบร้อย', 'success');
+                  loadInit();
+                } catch (err2) { toast(err2.message, 'error'); }
+              }
+            } : null);
             loadInit();
           } catch (err) { toast(err.message, 'error'); }
         };
@@ -1196,7 +1317,7 @@
       OVERVIEW_DATA = ov;
       const s = ov.stats;
       $('overviewStats').innerHTML = [
-        statCard('⚠️', 'var(--amber-soft)', 'Exception List', s.exceptionCount, 'รายการ'),
+        statCard('⚠️', 'var(--amber-soft)', 'ต้องตรวจสอบ', s.exceptionCount, 'รายการ'),
         statCard('⏰', 'var(--red-soft)', 'มาสาย', s.lateCount, 'ครั้ง'),
         statCard('🚫', '#f1f5f9', 'ขาดงานรวม', s.absentDays, 'วัน'),
         statCard('📝', 'var(--brand-soft)', 'ลารวม', s.leaveHours, 'ชม.'),
@@ -1221,7 +1342,7 @@
         `<button type="button" class="exc-chip ${EXC_FILTER === 'ALL' ? 'active' : ''}" onclick="setExcFilter('ALL')">ทั้งหมด <span class="ec-cnt">${excs.length}</span></button>`,
         ...codes.map(code => {
           const th = EXC_LABELS[code] ? ` (${EXC_LABELS[code]})` : '';
-          return `<button type="button" class="exc-chip ${EXC_FILTER === code ? 'active' : ''}" onclick="setExcFilter('${esc(code)}')">${esc(code)}${esc(th)} <span class="ec-cnt">${counts[code]}</span></button>`;
+          return `<button type="button" class="exc-chip ${EXC_FILTER === code ? 'active' : ''}" onclick="setExcFilter('${esc(code)}')">${esc(EXC_LABELS[code] || code)} <span class="ec-cnt">${counts[code]}</span></button>`;
         })
       ].join('');
 
@@ -1233,7 +1354,7 @@
             <td class="mono">${esc(shortDate(r.work_date))}</td>
             <td><b>${esc(r.name)}${r.nickname && r.nickname !== r.name ? ` (${esc(r.nickname)})` : ''}</b> <span class="card-sub">#${esc(r.employee_id)}</span></td>
             <td class="mono">${esc(r.first_in || '-')} / ${esc(r.last_out || '-')}</td>
-            <td><span class="pill pill-amber">${esc(r.code)}</span></td>
+            <td><span class="pill pill-amber">${esc(EXC_LABELS[r.code] || r.code)}</span></td>
             <td class="note">${esc(r.detail)}</td>
             <td style="white-space:nowrap;">
               ${(r.kind === 'DAILY' || r.kind === 'MISSED_SCAN') ? `<button class="btn btn-soft-blue btn-sm" onclick="openCorrectModal('${esc(r.work_date)}','${esc(r.employee_id)}','${esc(r.name)}','${esc(r.first_in)}','${esc(r.last_out)}')">✏️ แก้เวลา</button>` : ''}
@@ -1337,7 +1458,7 @@
           const isFutureDay = String(r.work_date) > todayIsoStr;
           const isUpcoming = r.status === 'UPCOMING' || (isFutureDay && !r.first_in && !r.last_out && !r.is_off_day);
           const cls = r.flags ? 'row-exc' : ((r.is_off_day && !r.first_in) || isUpcoming ? 'row-off' : '');
-          const stLabel = isUpcoming ? 'ยังไม่ถึงวัน' : (r.status === 'RESOLVED' ? 'ตรวจแล้ว' : r.status);
+          const stLabel = isUpcoming ? 'ยังไม่ถึงวัน' : (r.status === 'RESOLVED' ? 'ตรวจแล้ว' : thStatus(r.status));
           const stClass = isUpcoming ? 'pill-gray' : (r.status === 'CORRECTED' ? 'pill-violet' : r.flags ? 'pill-amber' : Number(r.absent_min) > 0 ? 'pill-red' : r.is_off_day ? 'pill-gray' : 'pill-green');
           return `<tr class="${cls}">
             <td><div class="date-badge"><b>${p.day}</b><span>${p.dow}</span></div></td>
@@ -1475,7 +1596,7 @@
               <td>${esc(o.job_reference || '-')}</td>
               <td class="num">${esc(o.approved_hours || o.requested_hours)}</td>
               <td class="num"><b>${esc(paidVal)}</b></td>
-              <td><span class="pill pill-gray">${esc(o.status)}</span></td>
+              <td><span class="pill pill-gray">${esc(thStatus(o.status))}</span></td>
             </tr>`;
           }).join('')}</tbody></table></div>` : emptyState('⏰', 'ไม่มีรายการ OT ในเดือนนี้');
         modal({ title: `รายละเอียดโอที • ${empName}`, body: `จ่ายจริงรวม ${d.summary.totalOtPaid} ชม. จากที่อนุมัติทั้งหมด ${d.summary.totalOtApproved} ชม.`, html: rows, wide: true, hideConfirm: true });
@@ -1489,7 +1610,7 @@
             <td><b>${esc(l.leave_type)}</b></td>
             <td class="num">${l.duration_mode === 'HOURS' ? esc(l.hours) + ' ชม.' : esc(l.days) + ' วัน'}</td>
             <td>${esc(l.reason || '-')}</td>
-            <td><span class="pill pill-gray">${esc(l.status)}</span></td>
+            <td><span class="pill pill-gray">${esc(thStatus(l.status))}</span></td>
           </tr>`).join('')}</tbody></table></div>` : emptyState('📝', 'ไม่มีรายการลาในเดือนนี้');
         modal({ title: `รายละเอียดการลา • ${empName}`, body: `รวมชั่วโมงลาที่ได้รับสิทธิ์ ${d.summary.totalLeaveHours} ชม.`, html: rows, wide: true, hideConfirm: true });
         return;
@@ -1609,7 +1730,7 @@
       return `<div class="req">
         <div class="req-ico" style="background:var(--brand-soft)">${icon}</div>
         <div>
-          <div class="req-title">${esc(l.name)} • ${esc(l.leave_type)} ${esc(dur)} <span class="pill pill-gray">${esc(l.status)}</span></div>
+          <div class="req-title">${esc(l.name)} • ${esc(l.leave_type)} ${esc(dur)} <span class="pill pill-gray">${esc(thStatus(l.status))}</span></div>
           <div class="req-meta"><span>📅 ${esc(dText)}</span><span>💬 ${esc(l.reason || '-')}</span>${l.flags ? `<span style="color:var(--amber);">⚠️ ${esc(l.flags)}</span>` : ''}</div>
           ${extraHtml}
         </div>
@@ -1632,7 +1753,7 @@
       return `<div class="req">
         <div class="req-ico" style="background:var(--green-soft)">⏰</div>
         <div>
-          <div class="req-title">${esc(o.name)} • โอที ${esc(hrsText)} ชม. <span class="pill pill-gray">${esc(o.status)}</span>${o.actual_start === 'OFFSITE_OVERRIDE' ? ' <span class="pill pill-blue">งานนอกสถานที่</span>' : ''}</div>
+          <div class="req-title">${esc(o.name)} • โอที ${esc(hrsText)} ชม. <span class="pill pill-gray">${esc(thStatus(o.status))}</span>${o.actual_start === 'OFFSITE_OVERRIDE' ? ' <span class="pill pill-blue">งานนอกสถานที่</span>' : ''}</div>
           <div class="req-meta"><span>📅 ${esc(shortDate(o.ot_date))} • ${esc(timeRange)}</span><span>🔧 ${esc(o.job_reference || '-')}</span></div>
           ${scanHtml}
         </div>
@@ -1689,6 +1810,37 @@
       $('pendingVacations').innerHTML = vacs.length ? vacs.map(l => leaveCard(l, 'DECIDE')).join('') : emptyState('✨', 'ไม่มีใบลาพักร้อนค้างอนุมัติ');
       $('pendingOts').innerHTML = ots.length ? ots.map(o => otCard(o, true)).join('') : emptyState('✨', 'ไม่มีคำขอโอทีค้างอนุมัติ');
       $('unackLeaves').innerHTML = unacks.length ? unacks.map(l => leaveCard(l, 'ACK')).join('') : emptyState('✨', 'ไม่มีใบลาค้างรับทราบ');
+    }
+
+    // สรุปความพร้อมก่อนปิดงวด (ใช้ทั้งหน้าภาพรวมและตอนกดปิดงวด)
+    function getCloseReadiness(res) {
+      const ov = res.overview || {};
+      const pendTotal = (res.pendingVacations || []).length + (res.pendingOTs || []).length + (res.unackLeaves || []).length;
+      const excs = (ov.exceptions || []).filter(r => r.code !== 'PENDING_VACATION' && r.code !== 'PENDING_OT');
+      return { computed: !!ov.computed, pendTotal, excCount: excs.length, locked: STATE.locked };
+    }
+
+    function updateChecklist(res) {
+      STATE.lastInit = res;
+      const rd = getCloseReadiness(res);
+      document.querySelectorAll('[data-exc-count]').forEach(el => { el.textContent = rd.excCount; el.classList.toggle('hidden', rd.excCount === 0); });
+
+      const rows = [
+        { ok: rd.computed, bad: !rd.computed, ico: rd.computed ? '✅' : '❌', title: 'คำนวณข้อมูลเวลาเดือนนี้แล้ว', hint: rd.computed ? '' : 'กด "🔄 คำนวณใหม่" มุมขวาบนก่อน', act: rd.computed ? '' : `<button class="btn btn-primary btn-sm" onclick="recomputeMonth()">คำนวณใหม่</button>` },
+        { ok: rd.pendTotal === 0, ico: rd.pendTotal === 0 ? '✅' : '⚠️', title: rd.pendTotal === 0 ? 'ไม่มีใบลา/โอทีค้างอนุมัติ' : `มีใบลา/โอทีค้างอนุมัติหรือรับทราบ ${rd.pendTotal} รายการ`, hint: rd.pendTotal === 0 ? '' : 'ควรเคลียร์ก่อนปิดงวด เพราะมีผลกับเงินเดือน', act: rd.pendTotal === 0 ? '' : `<button class="btn btn-soft-blue btn-sm" onclick="switchTab('pending')">ไปอนุมัติ ›</button>` },
+        { ok: rd.excCount === 0, ico: rd.excCount === 0 ? '✅' : '⚠️', title: rd.excCount === 0 ? 'ไม่มีเคสผิดปกติค้างตรวจ' : `มีเคสผิดปกติที่ยังไม่ได้ตรวจ ${rd.excCount} รายการ`, hint: rd.excCount === 0 ? '' : 'เช่น ลืมสแกน OT ไม่ครบ — แก้เวลาหรือกด "✓ ตรวจแล้ว"', act: rd.excCount === 0 ? '' : `<button class="btn btn-soft-blue btn-sm" onclick="document.getElementById('exceptionTable').scrollIntoView({behavior:'smooth'})">ดูรายการ ↓</button>` },
+        { ok: false, info: true, ico: '💰', title: 'ซิงก์ข้อมูลเข้า Sheet เงินเดือนแล้วหรือยัง?', hint: 'ทำในแท็บ "เงินเดือน & สลิป" → กด "📤 ซิงก์เข้า Sheet" หลังแก้เวลา/อนุมัติครั้งสุดท้าย', act: `<button class="btn btn-ghost btn-sm" onclick="switchTab('payroll')">ไปหน้าเงินเดือน ›</button>` },
+        { ok: rd.locked, info: !rd.locked, ico: rd.locked ? '🔒' : '🔓', title: rd.locked ? 'งวดนี้ล็อกแล้ว' : 'ยังไม่ได้ล็อกงวด', hint: rd.locked ? '' : 'ล็อกเป็นขั้นตอนสุดท้าย เมื่อทุกข้อด้านบนเรียบร้อย', act: '' }
+      ];
+      const counted = rows.filter(r => !r.info);
+      const done = counted.filter(r => r.ok).length;
+      $('checklistBar').style.width = Math.round((done / counted.length) * 100) + '%';
+      $('checklistSub').textContent = rd.locked ? 'งวดนี้ปิดและล็อกเรียบร้อยแล้ว' : (done === counted.length ? 'พร้อมปิดงวดแล้ว 🎉' : `เหลืออีก ${counted.length - done} ขั้นตอนก่อนปิดงวด`);
+      $('checklistBody').innerHTML = rows.map(r => `<div class="ck-row ${r.ok ? 'ok' : (r.bad ? 'bad' : (r.info ? '' : 'warn'))}">
+        <span class="ck-ico">${r.ico}</span>
+        <div class="ck-txt">${esc(r.title)}${r.hint ? `<small>${esc(r.hint)}</small>` : ''}</div>
+        ${r.act}
+      </div>`).join('');
     }
 
     async function decide(type, id, approved) {
@@ -1907,7 +2059,15 @@
 
     async function lockCurrentPeriod() {
       const ym = $('monthPicker').value;
-      const ok = await modal({ title: `ปิดและล็อกงวด ${ymLabel(ym)}?`, body: 'หลังล็อกแล้วจะไม่สามารถแก้ไขใบลา โอที หรือเวลาของเดือนนี้ได้จนกว่าจะปลดล็อก', confirmText: '🔒 ยืนยันล็อกงวด', confirmClass: 'btn-danger' });
+      const rd = STATE.lastInit ? getCloseReadiness(STATE.lastInit) : null;
+      const warns = [];
+      if (rd && !rd.computed) warns.push('ยังไม่ได้คำนวณข้อมูลเดือนนี้');
+      if (rd && rd.pendTotal > 0) warns.push(`มีใบลา/โอทีค้างอนุมัติหรือรับทราบ ${rd.pendTotal} รายการ`);
+      if (rd && rd.excCount > 0) warns.push(`มีเคสผิดปกติที่ยังไม่ได้ตรวจ ${rd.excCount} รายการ`);
+      const warnHtml = warns.length
+        ? `<div class="callout warn" style="margin:10px 0 0;"><span>⚠️</span><div><b>ยังมีเรื่องที่ควรเคลียร์ก่อนล็อก:</b><ul style="margin:6px 0 0; padding-left:18px;">${warns.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div></div>`
+        : `<div class="callout" style="margin:10px 0 0;"><span>✅</span><div>ตรวจครบแล้ว พร้อมล็อกงวด</div></div>`;
+      const ok = await modal({ title: `ปิดและล็อกงวด ${ymLabel(ym)}?`, body: 'หลังล็อกแล้วจะไม่สามารถแก้ไขใบลา โอที หรือเวลาของเดือนนี้ได้จนกว่าจะปลดล็อก', html: warnHtml, confirmText: warns.length ? '🔒 ล็อกงวดทั้งที่ยังมีรายการค้าง' : '🔒 ยืนยันล็อกงวด', confirmClass: 'btn-danger' });
       if (!ok) return;
       try { await call('adminSetPeriodStatus', ym, 'locked', 'ปิดงวดเงินเดือน'); toast('ล็อกงวดเรียบร้อยแล้ว', 'success'); loadInit(); }
       catch (err) { toast(err.message, 'error'); }
@@ -2306,7 +2466,7 @@
           const abs = (d.daily || []).filter(r => Number(r.absent_min) > 0);
           const rows = abs.length ? `<div class="table-wrap"><table>
             <thead><tr><th>วันที่</th><th class="num">ขาดงาน (ชม.)</th><th>สถานะ</th><th>หมายเหตุ</th></tr></thead>
-            <tbody>${abs.map(r => `<tr><td class="mono">${esc(shortDate(r.work_date))}</td><td class="num" style="color:var(--red);"><b>${(Number(r.absent_min) / 60).toFixed(1)}</b></td><td><span class="pill pill-red">${esc(r.status)}</span></td><td>${esc(r.admin_note || 'ไม่มีสแกนนิ้วและไม่มีใบลา')}</td></tr>`).join('')}</tbody></table></div>`
+            <tbody>${abs.map(r => `<tr><td class="mono">${esc(shortDate(r.work_date))}</td><td class="num" style="color:var(--red);"><b>${(Number(r.absent_min) / 60).toFixed(1)}</b></td><td><span class="pill pill-red">${esc(thStatus(r.status))}</span></td><td>${esc(r.admin_note || 'ไม่มีสแกนนิ้วและไม่มีใบลา')}</td></tr>`).join('')}</tbody></table></div>`
             : emptyState('🎉', 'ไม่มีรายการขาดงานในเดือนนี้');
           modal({ title: `🚫 รายละเอียดขาดงาน • ${empName}`, body: `ในระบบลงเวลาล่าสุด: ขาดงานรวม ${liveAbsHrs} ชม. (ใน Calculation ตอนนี้: ${e.absent_hours || 0} ชม.)`, html: syncBanner + rows, wide: true, hideConfirm: true });
           return;
@@ -2320,7 +2480,7 @@
               <td><b>${esc(l.leave_type)}</b></td>
               <td class="num">${l.duration_mode === 'HOURS' ? esc(l.hours) + ' ชม.' : esc(l.days) + ' วัน'}</td>
               <td>${esc(l.reason || '-')}</td>
-              <td><span class="pill pill-blue">${esc(l.status)}</span></td>
+              <td><span class="pill pill-blue">${esc(thStatus(l.status))}</span></td>
             </tr>`).join('')}</tbody></table></div>` : emptyState('📝', 'ไม่มีรายการลาในเดือนนี้');
           modal({ title: `📝 ชั่วโมงจากวันลาที่ได้สิทธิ์ • ${empName}`, body: `รวมชั่วโมงลาที่ได้สิทธิ์ ${s.totalLeaveHours || 0} ชม. (ได้รับค่าจ้างตามฐานเงินเดือนปกติ และนำไปรวมกับชั่วโมงทำงานปกติตอนหารค่าคอมมิชชั่น)`, html: rows, wide: true, hideConfirm: true });
           return;
@@ -2335,7 +2495,7 @@
               const dr = dailyMap[o.ot_date] || {};
               const offNote = o.actual_start === 'OFFSITE_OVERRIDE' ? '<div style="font-size:11px; color:var(--green);">จ่ายเต็มนอกสถานที่</div>' : '';
               const paidVal = calcOtRowPaid(o, dr);
-              return `<tr><td class="mono">${esc(shortDate(o.ot_date))}</td><td class="mono">${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)}${offNote}</td><td>${esc(o.job_reference || '-')}</td><td class="num">${esc(o.approved_hours || o.requested_hours)}</td><td class="num"><b>${esc(paidVal)}</b></td><td><span class="pill pill-gray">${esc(o.status)}</span></td></tr>`;
+              return `<tr><td class="mono">${esc(shortDate(o.ot_date))}</td><td class="mono">${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)}${offNote}</td><td>${esc(o.job_reference || '-')}</td><td class="num">${esc(o.approved_hours || o.requested_hours)}</td><td class="num"><b>${esc(paidVal)}</b></td><td><span class="pill pill-gray">${esc(thStatus(o.status))}</span></td></tr>`;
             }).join('')}</tbody></table></div>` : emptyState('⏰', 'ไม่มีรายการ OT ในเดือนนี้');
           modal({ title: `💪 รายละเอียดโอที • ${empName}`, body: `จ่ายจริงรวม ${s.totalOtPaid || 0} ชม. จากที่อนุมัติ ${s.totalOtApproved || 0} ชม.`, html: syncBanner + rows, wide: true, hideConfirm: true });
           return;
@@ -2344,7 +2504,7 @@
           const days = (d.daily || []).filter(r => r.first_in || r.last_out || Number(r.work_minutes) > 0);
           const rows = days.length ? `<div class="table-wrap"><table>
             <thead><tr><th>วันที่</th><th>เข้า</th><th>ออก</th><th class="num">ชม.ปกติ</th><th class="num">สาย (น.)</th><th>สถานะ</th><th>หมายเหตุ</th></tr></thead>
-            <tbody>${days.map(r => `<tr><td class="mono">${esc(shortDate(r.work_date))}</td><td class="mono">${esc(r.first_in || '-')}</td><td class="mono">${esc(r.last_out || '-')}</td><td class="num">${hm(r.work_minutes)}</td><td class="num">${Number(r.late_min) || '-'}</td><td><span class="pill pill-gray">${esc(r.status)}</span></td><td>${esc(r.admin_note || '-')}</td></tr>`).join('')}</tbody></table></div>`
+            <tbody>${days.map(r => `<tr><td class="mono">${esc(shortDate(r.work_date))}</td><td class="mono">${esc(r.first_in || '-')}</td><td class="mono">${esc(r.last_out || '-')}</td><td class="num">${hm(r.work_minutes)}</td><td class="num">${Number(r.late_min) || '-'}</td><td><span class="pill pill-gray">${esc(thStatus(r.status))}</span></td><td>${esc(r.admin_note || '-')}</td></tr>`).join('')}</tbody></table></div>`
             : emptyState('📅', 'ยังไม่มีวันที่มาทำงานในเดือนนี้');
           modal({ title: `📅 รายละเอียดวันมาทำงาน • ${empName}`, body: `มาทำงาน ${s.workDays || 0} วัน • ชั่วโมงปกติรวม ${liveWorkHrs} ชม.`, html: syncBanner + rows, wide: true, hideConfirm: true });
         }
