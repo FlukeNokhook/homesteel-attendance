@@ -9,6 +9,11 @@
 
 # ไฟล์ตั้งค่าเฉพาะเครื่องและรหัสลับ
 apps_script/.clasp*.json
+gateway/config.json
+gateway/state.json
+gateway/logs/
+gateway/.venv/
+__pycache__/
 .env
 *.env
 *.db

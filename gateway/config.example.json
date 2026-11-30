@@ -1,0 +1,20 @@
+{
+  "device": {
+    "ip": "192.168.5.200",
+    "port": 4370,
+    "comm_key": 0,
+    "timeout": 15,
+    "force_udp": false,
+    "device_id": "HSKK_K50"
+  },
+  "gas": {
+    "webapp_url": "https://script.google.com/macros/s/AKfycbwC4-__hq_TfRpJSHAw3-iOT8e_wDec5a9aK6eToAhVRzFBaxk-Ax_eUij2ta3g9-iy2w/exec",
+    "api_secret": "PUT_YOUR_API_SECRET_HERE",
+    "internal_secret": ""
+  },
+  "sync": {
+    "initial_lookback_days": 30,
+    "overlap_days": 2,
+    "batch_size": 300
+  }
+}
