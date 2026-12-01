@@ -4019,7 +4019,7 @@
               <div>
                 <label class="card-sub">โควตาพักร้อน (เว้นว่าง = อัตโนมัติ)</label>
                 <input id="efVac" type="number" min="0" max="30" class="input" value="${esc(e.vacation_quota || '')}" placeholder="อัตโนมัติ (${e.vacation_auto !== null && e.vacation_auto !== undefined ? e.vacation_auto : 6} วัน)" />
-                <div id="efVacHint" style="font-size:11.5px; color:#15803d; margin-top:3px;">${e.hire_date ? `🌴 สูตรอัตโนมัติปีนี้: <b>${e.vacation_auto !== null && e.vacation_auto !== undefined ? e.vacation_auto : '-'} วัน</b> (เว้นช่องนี้ว่างเพื่อใช้สูตร)` : 'ระบุวันเริ่มงานเพื่อคำนวณอัตโนมัติ'}</div>
+                <div id="efVacHint" style="font-size:11.5px; color:#15803d; margin-top:3px;">${e.hire_date ? `🌴 คำนวณอัตโนมัติปีนี้: <b>${e.vacation_auto !== null && e.vacation_auto !== undefined ? e.vacation_auto : '-'} วัน</b> (เว้นช่องนี้ไว้เพื่อคำนวณอัตโนมัติ)` : 'ระบุวันเริ่มงานเพื่อคำนวณอัตโนมัติ'}</div>
               </div>
               <div><label class="card-sub">สิทธิ์ในระบบ</label><select id="efRole" class="select"><option value="employee" ${e.role==='employee'?'selected':''}>employee</option><option value="supervisor" ${e.role==='supervisor'?'selected':''}>supervisor</option><option value="admin" ${e.role==='admin'?'selected':''}>admin</option></select></div>
               <div><label class="card-sub">สถานะ</label><select id="efStatus" class="select"><option value="ACTIVE" ${String(e.status).toUpperCase()==='ACTIVE'?'selected':''}>ACTIVE</option><option value="INACTIVE" ${String(e.status).toUpperCase()==='INACTIVE'?'selected':''}>INACTIVE</option></select></div>
@@ -4074,7 +4074,7 @@
       const v = calcClientAutoVac(hd);
       const hint = $('efVacHint');
       const inp = $('efVac');
-      if (hint) hint.innerHTML = v !== null ? `🌴 สูตรอัตโนมัติปีนี้: <b>${v} วัน</b> (เว้นช่องนี้ว่างเพื่อใช้สูตร)` : 'ระบุวันเริ่มงานเพื่อคำนวณอัตโนมัติ';
+      if (hint) hint.innerHTML = v !== null ? `🌴 คำนวณอัตโนมัติปีนี้: <b>${v} วัน</b> (เว้นช่องนี้ไว้เพื่อคำนวณอัตโนมัติ)` : 'ระบุวันเริ่มงานเพื่อคำนวณอัตโนมัติ';
       if (inp && v !== null) inp.placeholder = `อัตโนมัติ (${v} วัน)`;
     }
 
