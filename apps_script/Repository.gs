@@ -248,6 +248,19 @@ function repoGetSettingNum(key, fallback) {
   return isNaN(n) ? fallback : n;
 }
 
+function repoSetSetting(key, value) {
+  const k = String(key || '').trim();
+  const v = String(value !== undefined ? value : '').trim();
+  const { sheet, rows } = repoReadAll(SHEETS.SETTINGS);
+  const hit = rows.find(r => String(r.key || '').trim() === k);
+  if (hit) {
+    sheet.getRange(hit._rowIndex, 2).setValue(v);
+  } else {
+    sheet.appendRow([k, v]);
+  }
+  repoClearCache();
+}
+
 function repoGetEmployees() {
   return repoCacheGet('cache_employees', 180, function () {
     return repoReadAll(SHEETS.EMPLOYEES).rows;

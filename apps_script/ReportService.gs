@@ -182,7 +182,7 @@ function isEffectiveLeave(l) {
   const st = String(l.status).toUpperCase();
   const flags = String(l.flags || '');
   if (l.leave_type === 'ลาพักร้อน') return st === 'APPROVED';
-  if (st === 'REJECTED' || st === 'ACKNOWLEDGED_UNPAID') return false;
+  if (st === 'REJECTED' || st === 'CANCELLED' || st === 'ACKNOWLEDGED_UNPAID') return false;
   // ลากิจที่แจ้งล่วงหน้าน้อยกว่า 8 ชม. -> ถือเป็นวันขาดงาน ไม่นับชั่วโมงทำงาน
   if (l.leave_type === 'ลากิจ' && flags.indexOf('PERSONAL_UNDER_8H_UNPAID') !== -1) return false;
   // ลาป่วยไม่มีใบรับรองแพทย์ครั้งที่ 2+ ที่เลยกำหนดวันที่ 30 ของเดือนนั้นแล้ว -> ไม่นับชั่วโมงทำงาน
@@ -1208,4 +1208,104 @@ function deleteHoliday(holidayDate, actor) {
 
   const recomputed = safeRecomputeIfComputed(dateStr.slice(0, 7));
   return { ok: true, recomputed: recomputed, holidays: listHolidays() };
+}
+
+/* ================= Absent / Missing-Scan LINE Reminder & Auto-Evening Trigger ================= */
+
+function sendAbsentLineReminders(yearMonth, targetItems, actor) {
+  let items = Array.isArray(targetItems) && targetItems.length ? targetItems : null;
+  if (!items) {
+    const ov = getMonthOverview(yearMonth);
+    items = (ov.exceptions || []).filter(r => r.code === 'ABSENT' || r.code === 'ODD_SCAN');
+  }
+  if (!items.length) {
+    return { sentCount: 0, skippedNoLine: 0, skippedNames: [], message: 'ไม่พบรายการขาดงานหรือลืมสแกนที่ต้องแจ้งเตือนครับ' };
+  }
+
+  const seen = {};
+  let sentCount = 0;
+  let skippedNoLine = 0;
+  const skippedNames = [];
+
+  items.forEach(it => {
+    const empId = String(it.employee_id || '').trim();
+    const wd = String(it.work_date || '').trim();
+    if (!empId || !wd) return;
+    const key = empId + '|' + wd;
+    if (seen[key]) return;
+    seen[key] = true;
+
+    const detail = it.detail || (it.code === 'ODD_SCAN' ? 'พบการสแกนนิ้วไม่ครบ (เข้าหรือออกขาดหาย)' : 'ไม่พบข้อมูลสแกนนิ้วและยังไม่มีใบลาในระบบ');
+    const res = notifyEmployeeAbsentReminder(empId, wd, detail);
+    if (res && res.sent) {
+      sentCount++;
+      repoAppendAuditLog(actor || 'ADMIN', 'ABSENT_LINE_REMINDER', SHEETS.ATTENDANCE_DAILY, key,
+        null, { employee_id: empId, work_date: wd, detail: detail }, 'ส่ง LINE เตือนพนักงานกรณีขาดงาน/ลืมสแกน');
+    } else {
+      skippedNoLine++;
+      skippedNames.push(it.name || ('#' + empId));
+    }
+  });
+
+  return {
+    sentCount: sentCount,
+    skippedNoLine: skippedNoLine,
+    skippedNames: skippedNames
+  };
+}
+
+function setAutoAbsentLineNotify(enabled, actor) {
+  const on = !!enabled;
+  repoSetSetting('AUTO_ABSENT_LINE_NOTIFY', on ? 'TRUE' : 'FALSE');
+
+  // ลบ Trigger เดิมออกก่อนเสมอเพื่อไม่ให้ซ้ำ
+  ScriptApp.getProjectTriggers().forEach(t => {
+    if (t.getHandlerFunction() === 'runDailyAbsentReminderTrigger') {
+      ScriptApp.deleteTrigger(t);
+    }
+  });
+
+  if (on) {
+    ScriptApp.newTrigger('runDailyAbsentReminderTrigger')
+      .timeBased()
+      .everyDays(1)
+      .atHour(18)
+      .create();
+  }
+
+  repoAppendAuditLog(actor || 'ADMIN', 'TOGGLE_AUTO_ABSENT_NOTIFY', SHEETS.SETTINGS, 'AUTO_ABSENT_LINE_NOTIFY',
+    null, { enabled: on }, on ? 'เปิดส่ง LINE เตือนขาดงานอัตโนมัติเวลา 18:00 น.' : 'ปิดส่ง LINE เตือนขาดงานอัตโนมัติ');
+
+  return { enabled: on };
+}
+
+/**
+ * Trigger รายวันเวลา ~18:00 น. — แจ้งเตือนพนักงานทาง LINE เฉพาะวันที่ไม่มีสแกนนิ้วหรือสแกนไม่ครบในวันทำงานวันนี้
+ */
+function runDailyAbsentReminderTrigger() {
+  const settings = repoGetSettings();
+  if (String(settings.AUTO_ABSENT_LINE_NOTIFY || 'FALSE').toUpperCase() !== 'TRUE') return;
+
+  const today = todayStr();
+  if (isOffDay(today, repoGetHolidaySet())) return;
+
+  const ym = today.slice(0, 7);
+  const ov = getMonthOverview(ym);
+  const todayItems = (ov.exceptions || []).filter(r =>
+    String(r.work_date) === today && (r.code === 'ABSENT' || r.code === 'ODD_SCAN')
+  );
+  if (!todayItems.length) return;
+
+  // กันส่งซ้ำในวันเดียวกัน (เช็กจาก Audit_Log)
+  const auditRows = repoReadAll(SHEETS.AUDIT_LOG).rows;
+  const alreadySent = new Set(
+    auditRows
+      .filter(a => String(a.action) === 'ABSENT_LINE_REMINDER' && String(a.target_id || '').indexOf('|' + today) !== -1)
+      .map(a => String(a.target_id))
+  );
+
+  const toSend = todayItems.filter(r => !alreadySent.has(String(r.employee_id) + '|' + today));
+  if (!toSend.length) return;
+
+  sendAbsentLineReminders(ym, toSend, 'AUTO_TRIGGER');
 }

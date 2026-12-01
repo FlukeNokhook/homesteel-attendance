@@ -68,7 +68,7 @@ function checkConsecutiveLeaves(employeeId, startDate, endDate, allLeaves, curre
   };
 
   allLeaves
-    .filter(r => String(r.employee_id) === String(employeeId) && String(r.status).toUpperCase() !== 'REJECTED')
+    .filter(r => String(r.employee_id) === String(employeeId) && ['REJECTED', 'CANCELLED'].indexOf(String(r.status).toUpperCase()) === -1)
     .forEach(addLeaveToMap);
   if (currentLeaveObj) addLeaveToMap(currentLeaveObj);
 
@@ -140,7 +140,7 @@ function getLeaveQuotas(employeeId, refDateStr, preloadedRows) {
   const rows = preloadedRows || repoReadAll(SHEETS.LEAVE).rows;
   const activeLeaves = rows.filter(r =>
     String(r.employee_id) === String(employeeId) &&
-    String(r.status).toUpperCase() !== 'REJECTED'
+    ['REJECTED', 'CANCELLED'].indexOf(String(r.status).toUpperCase()) === -1
   );
 
   let personalUsedYear = 0;
@@ -262,7 +262,7 @@ function submitLeaveRequest(emp, payload) {
       const ds = Utilities.formatDate(d, TIMEZONE, 'yyyy-MM-dd');
       const sameDayLeaves = allLeaves.filter(r =>
         String(r.employee_id) === String(emp.employee_id) &&
-        String(r.status).toUpperCase() !== 'REJECTED' &&
+        ['REJECTED', 'CANCELLED'].indexOf(String(r.status).toUpperCase()) === -1 &&
         ds >= String(r.start_date) && ds <= String(r.end_date || r.start_date)
       );
       if (sameDayLeaves.length > 0) {
@@ -502,7 +502,7 @@ function enrichLeaveForApprover(rec, allRows) {
           r.leave_type === 'ลาป่วย' &&
           String(r.sub_type) === 'SICK_NO_CERT' &&
           String(r.start_date).indexOf(ym) === 0 &&
-          String(r.status).toUpperCase() !== 'REJECTED'
+          ['REJECTED', 'CANCELLED'].indexOf(String(r.status).toUpperCase()) === -1
         )
         .sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)));
       noCertSeq = sameMonthNoCert.findIndex(r => r.request_id === rec.request_id) + 1;
@@ -596,4 +596,74 @@ function acknowledgeLeave(requestId, actorId) {
   notifyEmployeeAcknowledged(target.employee_id, target.leave_type, target.start_date);
   safeRecomputeEmployeeDates(target.employee_id, target.start_date, target.end_date);
   return Object.assign({}, target, updates);
+}
+
+/**
+ * ยกเลิกใบลา (รองรับทั้งแอดมินยกเลิกหลังอนุมัติ/รับทราบ และพนักงานยกเลิกเองกรณีรออนุมัติหรือวันล่วงหน้า)
+ * คืนสิทธิ์วันลาให้อัตโนมัติ (เพราะ getLeaveQuotas ข้าม CANCELLED) และคำนวณ Attendance_Daily วันนั้นใหม่ทันที
+ */
+function cancelLeaveRequest(requestId, actorId, reason, isAdmin) {
+  const { rows } = repoReadAll(SHEETS.LEAVE);
+  const target = rows.find(r => r.request_id === requestId);
+  if (!target) throw new Error('ไม่พบใบลาที่ระบุครับ');
+
+  const st = String(target.status || '').toUpperCase();
+  if (st === 'CANCELLED') throw new Error('ใบลานี้ถูกยกเลิกไปแล้วครับ');
+  if (st === 'REJECTED') throw new Error('ใบลานี้ไม่ได้รับการอนุมัติอยู่แล้วครับ');
+
+  repoAssertPeriodEditable(target.start_date);
+  if (target.end_date && String(target.end_date).slice(0, 7) !== String(target.start_date).slice(0, 7)) {
+    repoAssertPeriodEditable(target.end_date);
+  }
+
+  if (!isAdmin) {
+    if (String(target.employee_id) !== String(actorId)) {
+      throw new Error('คุณไม่มีสิทธิ์ยกเลิกใบลาของผู้อื่นครับ');
+    }
+    if (st !== 'PENDING' && String(target.start_date) <= todayStr()) {
+      throw new Error('ถึงวันลาแล้ว ไม่สามารถยกเลิกเองได้ กรุณาแจ้งหัวหน้างานเพื่อยกเลิกครับ');
+    }
+  }
+
+  const cancelReason = String(reason || '').trim() || (isAdmin ? 'ยกเลิกโดยผู้ดูแลระบบ' : 'พนักงานยกเลิกเอง');
+  const updates = {
+    status: 'CANCELLED',
+    reject_reason: cancelReason,
+    approver_id: isAdmin ? actorId : (target.approver_id || ''),
+    approved_at: nowStr()
+  };
+
+  repoUpdateRow(SHEETS.LEAVE, target._rowIndex, updates);
+  repoAppendAuditLog(actorId, 'CANCEL_LEAVE', SHEETS.LEAVE, requestId,
+    { status: target.status, leave_type: target.leave_type, days: target.days },
+    updates, cancelReason);
+
+  const dateText = target.end_date && target.end_date !== target.start_date
+    ? (target.start_date + ' ถึง ' + target.end_date)
+    : target.start_date;
+  if (isAdmin) {
+    notifyEmployeeCancelled(target.employee_id, target.leave_type, dateText, cancelReason);
+  } else {
+    notifyApproverCancelled(target.employee_id, target.name, target.leave_type, dateText, cancelReason);
+  }
+
+  safeRecomputeEmployeeDates(target.employee_id, target.start_date, target.end_date || target.start_date);
+  return Object.assign({}, target, updates);
+}
+
+function listMonthProcessedLeaves(yearMonth) {
+  const { rows } = repoReadAll(SHEETS.LEAVE);
+  return rows
+    .filter(r => {
+      const sd = String(r.start_date || '');
+      const ed = String(r.end_date || sd);
+      const inMonth = sd.indexOf(yearMonth) === 0 || ed.indexOf(yearMonth) === 0;
+      if (!inMonth) return false;
+      const st = String(r.status || '').toUpperCase();
+      // แสดงใบลาที่ดำเนินการแล้ว (รวมถึง RECORDED ที่รับทราบแล้ว, APPROVED, ACKNOWLEDGED*, CANCELLED, REJECTED)
+      if (st === 'PENDING') return false;
+      if ((st === 'RECORDED' || st === 'WAITING_MEDICAL_CERT') && !r.approved_at) return false;
+      return true;
+    })
+    .sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
 }

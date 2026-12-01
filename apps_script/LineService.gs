@@ -161,3 +161,48 @@ function notifyEmployeeAcknowledged(empId, leaveType, dateLabel) {
   if (!emp || !emp.line_user_id) return;
   sendLinePush(emp.line_user_id, '👍 หัวหน้างานได้รับทราบใบ' + leaveType + ' วันที่ ' + formatThaiFullDate(dateLabel) + ' เรียบร้อยแล้วครับ');
 }
+
+function notifyEmployeeCancelled(empId, typeLabel, dateLabel, reason) {
+  const emp = repoFindEmployeeById(empId);
+  if (!emp || !emp.line_user_id) return;
+  const dTxt = formatThaiFullDate(dateLabel);
+  const msg = [
+    '↩️ แจ้งยกเลิกรายการ: ' + typeLabel + ' วันที่ ' + dTxt,
+    reason ? '💬 เหตุผล: ' + reason : '',
+    'ระบบคืนสิทธิ์ลา (ถ้ามี) และคำนวณเวลาวันดังกล่าวใหม่เรียบร้อยแล้วครับ'
+  ].filter(Boolean).join('\n');
+  sendLinePush(emp.line_user_id, msg);
+}
+
+function notifyApproverCancelled(empId, empName, typeLabel, dateLabel, reason) {
+  const dTxt = formatThaiFullDate(dateLabel);
+  const msg = [
+    '↩️ พนักงานยกเลิกคำขอ: ' + typeLabel,
+    '👤 ' + (empName || ('รหัส ' + empId)),
+    '📅 วันที่: ' + dTxt,
+    reason ? '💬 เหตุผล: ' + reason : '',
+    'ระบบคืนสิทธิ์และคำนวณเวลาวันดังกล่าวใหม่เรียบร้อยแล้ว'
+  ].filter(Boolean).join('\n');
+  repoGetApprovers(empId).forEach(a => sendLinePush(a.line_user_id, msg));
+}
+
+function notifyEmployeeAbsentReminder(empId, workDate, detailText) {
+  const emp = repoFindEmployeeById(empId);
+  if (!emp || !emp.line_user_id) {
+    return { sent: false, reason: 'พนักงานยังไม่ได้ผูก LINE' };
+  }
+  const cfg = getAppConfig();
+  const dTxt = formatThaiFullDate(workDate);
+  const msg = [
+    '⚠️ แจ้งเตือนตรวจสอบเวลาทำงาน',
+    '',
+    '👤 ' + emp.name,
+    '📅 วันที่ ' + dTxt,
+    '📌 ' + (detailText || 'ไม่พบข้อมูลสแกนนิ้วและยังไม่มีใบลาในระบบ'),
+    '',
+    'หากลางานหรือลืมสแกนนิ้ว รบกวนยื่นใบลาย้อนหลัง หรือแจ้งลืมสแกนนิ้วผ่าน LINE นะครับ',
+    cfg.LIFF_URL ? '👉 เปิดระบบได้ที่: ' + cfg.LIFF_URL : ''
+  ].filter(Boolean).join('\n');
+  sendLinePush(emp.line_user_id, msg);
+  return { sent: true, name: emp.name };
+}

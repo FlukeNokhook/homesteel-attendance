@@ -187,3 +187,58 @@ function decideOT(requestId, isApproved, actorId, rejectReason, options) {
   if (isApproved) safeRecomputeEmployeeDates(target.employee_id, target.ot_date, target.ot_date);
   return Object.assign({}, target, updates);
 }
+
+/**
+ * ยกเลิกคำขอโอที (รองรับทั้งแอดมินยกเลิกหลังอนุมัติ และพนักงานยกเลิกเองกรณีรออนุมัติหรือวันล่วงหน้า)
+ */
+function cancelOTRequest(requestId, actorId, reason, isAdmin) {
+  const { rows } = repoReadAll(SHEETS.OT);
+  const target = rows.find(r => r.request_id === requestId);
+  if (!target) throw new Error('ไม่พบคำขอโอทีที่ระบุครับ');
+
+  const st = String(target.status || '').toUpperCase();
+  if (st === 'CANCELLED') throw new Error('คำขอโอทีนี้ถูกยกเลิกไปแล้วครับ');
+  if (st === 'REJECTED') throw new Error('คำขอโอทีนี้ไม่ได้รับการอนุมัติอยู่แล้วครับ');
+
+  repoAssertPeriodEditable(target.ot_date);
+
+  if (!isAdmin) {
+    if (String(target.employee_id) !== String(actorId)) {
+      throw new Error('คุณไม่มีสิทธิ์ยกเลิกคำขอโอทีของผู้อื่นครับ');
+    }
+    if (st !== 'PENDING' && String(target.ot_date) <= todayStr()) {
+      throw new Error('เลยวันที่ทำโอทีแล้ว ไม่สามารถยกเลิกเองได้ กรุณาแจ้งหัวหน้างานเพื่อยกเลิกครับ');
+    }
+  }
+
+  const cancelReason = String(reason || '').trim() || (isAdmin ? 'ยกเลิกโดยผู้ดูแลระบบ' : 'พนักงานยกเลิกเอง');
+  const updates = {
+    status: 'CANCELLED',
+    approved_hours: 0,
+    reject_reason: cancelReason,
+    approver_id: isAdmin ? actorId : (target.approver_id || ''),
+    approved_at: nowStr()
+  };
+
+  repoUpdateRow(SHEETS.OT, target._rowIndex, updates);
+  repoAppendAuditLog(actorId, 'CANCEL_OT', SHEETS.OT, requestId,
+    { status: target.status, approved_hours: target.approved_hours },
+    updates, cancelReason);
+
+  const label = 'โอที (' + (target.approved_start || target.requested_start) + '-' + (target.approved_end || target.requested_end) + ')';
+  if (isAdmin) {
+    notifyEmployeeCancelled(target.employee_id, label, target.ot_date, cancelReason);
+  } else {
+    notifyApproverCancelled(target.employee_id, target.name, label, target.ot_date, cancelReason);
+  }
+
+  safeRecomputeEmployeeDates(target.employee_id, target.ot_date, target.ot_date);
+  return Object.assign({}, target, updates);
+}
+
+function listMonthProcessedOTs(yearMonth) {
+  const { rows } = repoReadAll(SHEETS.OT);
+  return rows
+    .filter(r => String(r.ot_date || '').indexOf(yearMonth) === 0 && String(r.status).toUpperCase() !== 'PENDING')
+    .sort((a, b) => String(b.ot_date).localeCompare(String(a.ot_date)));
+}

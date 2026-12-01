@@ -219,7 +219,7 @@ function checkClientConsecutive(startDate, endDate, leaveType) {
       guard++;
     }
   };
-  (DATA.leaves || []).filter(l => String(l.status).toUpperCase() !== 'REJECTED')
+  (DATA.leaves || []).filter(l => !['REJECTED', 'CANCELLED'].includes(String(l.status).toUpperCase()))
     .forEach(l => addRange(String(l.start_date), String(l.end_date || l.start_date), l.leave_type));
   addRange(startDate, endDate || startDate, leaveType || 'ลา');
 
@@ -610,6 +610,7 @@ const STATUS_TH = {
   PENDING: 'รออนุมัติ',
   APPROVED: 'อนุมัติแล้ว',
   REJECTED: 'ไม่อนุมัติ',
+  CANCELLED: 'ยกเลิกแล้ว',
   RECORDED: 'บันทึกแล้ว',
   ACKNOWLEDGED: 'รับทราบแล้ว',
   ACKNOWLEDGED_PAID: 'รับทราบ • ใช้สิทธิ์ได้',
@@ -618,7 +619,7 @@ const STATUS_TH = {
 };
 function statusClass(st) {
   if (st === 'APPROVED' || st === 'ACKNOWLEDGED' || st === 'ACKNOWLEDGED_PAID' || st === 'RECORDED') return 'APPROVED';
-  if (st === 'REJECTED' || st === 'ACKNOWLEDGED_UNPAID') return 'REJECTED';
+  if (st === 'REJECTED' || st === 'CANCELLED' || st === 'ACKNOWLEDGED_UNPAID') return 'REJECTED';
   return 'PENDING';
 }
 function leaveDur(l) { return l.duration_mode === 'HOURS' ? `${l.hours} ชม.` : `${l.days} วัน`; }
@@ -662,10 +663,17 @@ function renderHistory() {
     return;
   }
   $('historyList').innerHTML = list.map(x => {
+    const st = String(x.status || '').toUpperCase();
+    const isInactive = st === 'REJECTED' || st === 'CANCELLED';
     if (f === 'ot') {
+      const canSelfCancel = !isInactive && (st === 'PENDING' || String(x.ot_date) > todayIso());
+      const cancelBtn = canSelfCancel
+        ? `<div class="item-actions"><button class="btn btn-soft-red btn-sm" onclick="cancelMyRequest('ot','${esc(x.request_id)}','โอทีวันที่ ${esc(thaiDate(x.ot_date))}')">↩️ ยกเลิกคำขอ</button></div>`
+        : '';
       return `<div class="item"><div class="item-ico" style="background:var(--green-soft)">⏰</div><div class="item-body">
         <div class="item-top"><div class="item-title">โอที ${esc(x.requested_hours)} ชม.</div><span class="pill pill-${statusClass(x.status)}">${esc(STATUS_TH[x.status] || x.status)}</span></div>
         <div class="item-meta">📅 ${esc(thaiDate(x.ot_date))} • ${esc(x.requested_start)}–${esc(x.requested_end)}<br>🔧 ${esc(x.job_reference || '-')}${x.reject_reason ? `<br>❗ ${esc(x.reject_reason)}` : ''}</div>
+        ${cancelBtn}
       </div></div>`;
     }
     const dText = x.start_date === x.end_date ? thaiDate(x.start_date) : `${thaiDate(x.start_date)} – ${thaiDate(x.end_date)}`;
@@ -679,12 +687,32 @@ function renderHistory() {
         ? `<div style="margin-top:6px; font-size:12px; color:#991b1b; font-weight:600;">❌ เลยกำหนดส่งใบรับรองแพทย์ (วันที่ 30) แล้ว — ไม่นับชั่วโมงทำงาน</div>`
         : `<div class="item-actions"><button class="btn btn-primary btn-sm" onclick="triggerUploadLaterCert('${esc(x.request_id)}')">📎 แนบใบรับรองแพทย์ (ภายใน ${esc(thaiDate(deadline))})</button></div>`;
     }
+    const canSelfCancelLeave = !isInactive && (st === 'PENDING' || String(x.start_date) > todayIso());
+    const cancelLeaveBtn = canSelfCancelLeave
+      ? `<div class="item-actions"><button class="btn btn-soft-red btn-sm" onclick="cancelMyRequest('leave','${esc(x.request_id)}','${esc(x.leave_type)} วันที่ ${esc(dText)}')">↩️ ยกเลิกใบลา</button></div>`
+      : '';
     return `<div class="item"><div class="item-ico" style="background:var(--brand-soft)">📝</div><div class="item-body">
       <div class="item-top"><div class="item-title">${esc(x.leave_type)} ${esc(leaveDur(x))}</div><span class="pill pill-${statusClass(x.status)}">${esc(STATUS_TH[x.status] || x.status)}</span></div>
       <div class="item-meta">📅 ${esc(dText)}<br>💬 ${esc(x.reason || '-')}${x.attachment_file_id ? '<br>📎 แนบเอกสารแล้ว' : ''}${x.reject_reason ? `<br>❗ ${esc(x.reject_reason)}` : ''}</div>
-      ${needCertBtn}
+      ${needCertBtn}${cancelLeaveBtn}
     </div></div>`;
   }).join('');
+}
+
+async function cancelMyRequest(kind, requestId, label) {
+  const reason = prompt(`ยืนยันยกเลิก "${label}"?\n(ระบุเหตุผลสั้นๆ หรือเว้นว่างได้)`);
+  if (reason === null) return;
+  try {
+    setLoading(true, 'กำลังยกเลิกรายการ...');
+    const action = kind === 'ot' ? 'liff_cancel_ot' : 'liff_cancel_leave';
+    const res = await callApi(action, { request_id: requestId, reason: reason.trim() });
+    toast(res.message || 'ยกเลิกรายการเรียบร้อยครับ', 'success');
+    await loadAll();
+  } catch (err) {
+    toast(err.message || 'ยกเลิกไม่สำเร็จ', 'error');
+  } finally {
+    setLoading(false);
+  }
 }
 
 /* ================= Approvals & Acknowledge ================= */

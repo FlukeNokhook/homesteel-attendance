@@ -402,6 +402,13 @@
               <h3 class="card-title">รายการที่ต้องตรวจสอบ</h3>
               <div id="overviewUpdated" class="card-sub"></div>
             </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <label class="mx-filter" title="ส่ง LINE เตือนพนักงานอัตโนมัติทุกวันทำงานเวลา 18:00 น. เฉพาะวันที่ไม่มีสแกนนิ้ว/สแกนไม่ครบ">
+                <input id="autoAbsentNotifyToggle" type="checkbox" onchange="toggleAutoAbsentNotify(this)" />
+                🔔 ส่ง LINE เตือนอัตโนมัติ 18:00 น.
+              </label>
+              <button id="btnSendAllAbsentLine" class="btn btn-soft-blue btn-sm" onclick="sendAllAbsentLine()">📩 แจ้ง LINE ขาด/ลืมสแกนทั้งหมด</button>
+            </div>
           </div>
           <div id="exceptionFilters" class="exc-filters"></div>
           <div id="exceptionTable"></div>
@@ -482,6 +489,16 @@
         <div class="card">
           <div class="card-head"><h3 class="card-title">📋 ลากิจ / ลาป่วย (แจ้งเพื่อทราบ)</h3><span id="unackCount" class="pill pill-blue">0 รายการ</span></div>
           <div id="unackLeaves" class="req-list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">🗂️ ใบลา & โอทีที่ดำเนินการแล้วในเดือนนี้</h3>
+              <div class="card-sub">สามารถกด <b>↩️ ยกเลิก</b> เพื่อคืนสิทธิ์ลาและคำนวณเวลาวันนั้นใหม่ได้ (ก่อนปิดล็อกงวด)</div>
+            </div>
+            <span id="processedReqCount" class="pill pill-gray">0 รายการ</span>
+          </div>
+          <div id="processedRequests" class="req-list"></div>
         </div>
       </section>
 
@@ -994,11 +1011,13 @@
         pill.textContent = STATE.locked ? 'ล็อกงวดแล้ว' : 'เปิดงวดอยู่';
         $('lockBtn').classList.toggle('hidden', STATE.locked);
         $('unlockBtn').classList.toggle('hidden', !STATE.locked);
+        const autoEl = $('autoAbsentNotifyToggle');
+        if (autoEl) autoEl.checked = !!res.autoAbsentNotify;
 
         renderEmpSelect();
         updatePageHeader();
         renderOverview(res.overview);
-        renderPending(res.pendingVacations, res.pendingOTs, res.unackLeaves);
+        renderPending(res.pendingVacations, res.pendingOTs, res.unackLeaves, res.processedLeaves, res.processedOTs);
         updateChecklist(res);
         if (STATE.currentTab === 'matrix') loadMatrix();
         if (STATE.currentTab === 'person') loadPerson();
@@ -1357,11 +1376,61 @@
             <td><span class="pill pill-amber">${esc(EXC_LABELS[r.code] || r.code)}</span></td>
             <td class="note">${esc(r.detail)}</td>
             <td style="white-space:nowrap;">
+              ${(r.code === 'ABSENT' || r.code === 'ODD_SCAN') ? `<button class="btn btn-soft-blue btn-sm" onclick="sendSingleAbsentLine('${esc(r.employee_id)}','${esc(r.work_date)}','${esc(r.name)}','${esc(r.code)}','${esc(r.detail)}')">📩 แจ้ง LINE</button>` : ''}
               ${(r.kind === 'DAILY' || r.kind === 'MISSED_SCAN') ? `<button class="btn btn-soft-blue btn-sm" onclick="openCorrectModal('${esc(r.work_date)}','${esc(r.employee_id)}','${esc(r.name)}','${esc(r.first_in)}','${esc(r.last_out)}')">✏️ แก้เวลา</button>` : ''}
               ${(r.code !== 'PENDING_VACATION' && r.code !== 'PENDING_OT') ? `<button class="btn btn-soft-green btn-sm" onclick="resolveExc('${esc(r.kind)}','${esc(r.target_id)}','${esc(r.work_date)}','${esc(r.employee_id)}')">✓ ตรวจแล้ว</button>` : ''}
               <button class="btn btn-ghost btn-sm" onclick="openPerson('${esc(r.employee_id)}')">ดูรายคน</button>
             </td>
           </tr>`).join('')}</tbody></table></div>`;
+    }
+
+    async function sendSingleAbsentLine(empId, workDate, name, code, detail) {
+      const ok = await modal({
+        title: `ส่ง LINE เตือน ${name}`,
+        body: `ระบบจะส่งข้อความ LINE แจ้งเตือนวันที่ ${shortDate(workDate)} (${detail || EXC_LABELS[code] || code}) เพื่อให้พนักงานยื่นใบลาย้อนหลังหรือแจ้งลืมสแกนครับ`,
+        confirmText: '📩 ส่งข้อความ LINE'
+      });
+      if (!ok) return;
+      try {
+        const res = await call('adminSendAbsentReminders', $('monthPicker').value, [{
+          employee_id: empId, work_date: workDate, name: name, code: code, detail: detail
+        }]);
+        if (res.sentCount > 0) toast(`ส่ง LINE แจ้งเตือน ${name} เรียบร้อยแล้ว`, 'success');
+        else toast(`ไม่สามารถส่งได้: ${name} ยังไม่ได้ผูกบัญชี LINE`, 'error');
+      } catch (err) { toast(err.message, 'error'); }
+    }
+
+    async function sendAllAbsentLine() {
+      const excs = ((OVERVIEW_DATA && OVERVIEW_DATA.exceptions) || []).filter(r => r.code === 'ABSENT' || r.code === 'ODD_SCAN');
+      if (!excs.length) {
+        toast('ไม่มีรายการขาดงานหรือลืมสแกนที่ต้องแจ้งเตือนในเดือนนี้ครับ', 'info');
+        return;
+      }
+      const ok = await modal({
+        title: `ส่ง LINE เตือนทั้งหมด (${excs.length} รายการ)`,
+        body: `ระบบจะส่งข้อความ LINE ให้พนักงานทุกคนที่มีสถานะขาดงานหรือลืมสแกนนิ้วในเดือนนี้ เพื่อแจ้งให้ยื่นใบลาย้อนหลังหรือแจ้งลืมสแกนครับ`,
+        confirmText: `📩 ส่งทั้งหมด (${excs.length})`
+      });
+      if (!ok) return;
+      try {
+        const res = await call('adminSendAbsentReminders', $('monthPicker').value, null);
+        const msg = `ส่ง LINE เตือนสำเร็จ ${res.sentCount} รายการ` + (res.skippedNoLine ? ` (ข้าม ${res.skippedNoLine} รายการที่ยังไม่ผูก LINE)` : '');
+        toast(msg, res.sentCount > 0 ? 'success' : 'info');
+      } catch (err) { toast(err.message, 'error'); }
+    }
+
+    async function toggleAutoAbsentNotify(el) {
+      const want = !!el.checked;
+      el.disabled = true;
+      try {
+        await call('adminToggleAutoAbsentNotify', want);
+        toast(want ? 'เปิดส่ง LINE เตือนขาดงาน/ลืมสแกนอัตโนมัติเวลา 18:00 น. แล้ว' : 'ปิดการส่ง LINE เตือนอัตโนมัติแล้ว', 'success');
+      } catch (err) {
+        el.checked = !want;
+        toast(err.message, 'error');
+      } finally {
+        el.disabled = false;
+      }
     }
 
     function setExcFilter(code) {
@@ -1718,6 +1787,7 @@
         extraHtml += `<div style="margin-top:6px; font-size:12.5px; color:#991b1b; background:#fee2e2; padding:6px 10px; border-radius:8px;">🚨 ${esc(l.consecutive_alert)}</div>`;
       }
       let actionBtns = '';
+      const stUp = String(l.status || '').toUpperCase();
       if (mode === 'DECIDE') {
         actionBtns = `<button class="btn btn-soft-red btn-sm" onclick="decide('LEAVE','${esc(l.request_id)}',false)">ไม่อนุมัติ</button><button class="btn btn-success btn-sm" onclick="decide('LEAVE','${esc(l.request_id)}',true)">✓ อนุมัติ</button>`;
       } else if (mode === 'ACK') {
@@ -1726,12 +1796,17 @@
         } else {
           actionBtns = `<button class="btn btn-soft-blue btn-sm" onclick="ackLeave('${esc(l.request_id)}')">👍 รับทราบ</button>`;
         }
+      } else if (!STATE.locked && stUp !== 'REJECTED' && stUp !== 'CANCELLED') {
+        actionBtns = `<button class="btn btn-soft-red btn-sm" onclick="adminCancelItem('LEAVE','${esc(l.request_id)}','${esc(l.name)} • ${esc(l.leave_type)} (${esc(dText)})')">↩️ ยกเลิก</button>`;
       }
+      const stPillCls = stUp === 'CANCELLED' || stUp === 'REJECTED' || stUp === 'ACKNOWLEDGED_UNPAID'
+        ? 'pill-red'
+        : (stUp === 'APPROVED' || stUp === 'ACKNOWLEDGED' || stUp === 'ACKNOWLEDGED_PAID' ? 'pill-green' : 'pill-gray');
       return `<div class="req">
         <div class="req-ico" style="background:var(--brand-soft)">${icon}</div>
         <div>
-          <div class="req-title">${esc(l.name)} • ${esc(l.leave_type)} ${esc(dur)} <span class="pill pill-gray">${esc(thStatus(l.status))}</span></div>
-          <div class="req-meta"><span>📅 ${esc(dText)}</span><span>💬 ${esc(l.reason || '-')}</span>${l.flags ? `<span style="color:var(--amber);">⚠️ ${esc(l.flags)}</span>` : ''}</div>
+          <div class="req-title">${esc(l.name)} • ${esc(l.leave_type)} ${esc(dur)} <span class="pill ${stPillCls}">${esc(thStatus(l.status))}</span></div>
+          <div class="req-meta"><span>📅 ${esc(dText)}</span><span>💬 ${esc(l.reason || '-')}</span>${l.flags ? `<span style="color:var(--amber);">⚠️ ${esc(l.flags)}</span>` : ''}${l.reject_reason ? `<span style="color:var(--red);">❗ ${esc(l.reject_reason)}</span>` : ''}</div>
           ${extraHtml}
         </div>
         <div class="req-actions">
@@ -1750,15 +1825,19 @@
         : '';
       const timeRange = (o.approved_start && o.approved_end) ? `${o.approved_start}–${o.approved_end}` : `${o.requested_start}–${o.requested_end}`;
       const hrsText = o.approved_hours ? `${o.approved_hours}` : `${o.requested_hours}`;
+      const stUp = String(o.status || '').toUpperCase();
+      const stPillCls = stUp === 'CANCELLED' || stUp === 'REJECTED' ? 'pill-red' : (stUp === 'APPROVED' ? 'pill-green' : 'pill-gray');
+      const canCancelOt = !canDecide && !STATE.locked && stUp !== 'REJECTED' && stUp !== 'CANCELLED';
       return `<div class="req">
         <div class="req-ico" style="background:var(--green-soft)">⏰</div>
         <div>
-          <div class="req-title">${esc(o.name)} • โอที ${esc(hrsText)} ชม. <span class="pill pill-gray">${esc(thStatus(o.status))}</span>${o.actual_start === 'OFFSITE_OVERRIDE' ? ' <span class="pill pill-blue">งานนอกสถานที่</span>' : ''}</div>
-          <div class="req-meta"><span>📅 ${esc(shortDate(o.ot_date))} • ${esc(timeRange)}</span><span>🔧 ${esc(o.job_reference || '-')}</span></div>
+          <div class="req-title">${esc(o.name)} • โอที ${esc(hrsText)} ชม. <span class="pill ${stPillCls}">${esc(thStatus(o.status))}</span>${o.actual_start === 'OFFSITE_OVERRIDE' ? ' <span class="pill pill-blue">งานนอกสถานที่</span>' : ''}</div>
+          <div class="req-meta"><span>📅 ${esc(shortDate(o.ot_date))} • ${esc(timeRange)}</span><span>🔧 ${esc(o.job_reference || '-')}</span>${o.reject_reason ? `<span style="color:var(--red);">❗ ${esc(o.reject_reason)}</span>` : ''}</div>
           ${scanHtml}
         </div>
         <div class="req-actions">
           ${canDecide ? `<button class="btn btn-soft-red btn-sm" onclick="decide('OT','${esc(o.request_id)}',false)">ไม่อนุมัติ</button><button class="btn btn-success btn-sm" onclick="openApproveOtModal('${esc(o.request_id)}','${esc(o.name)}','${esc(o.ot_date)}','${esc(o.requested_start)}','${esc(o.requested_end)}','${esc(o.actual_first_in || '')}','${esc(o.actual_last_out || '')}')">✓ อนุมัติ / แก้เวลา</button>` : ''}
+          ${canCancelOt ? `<button class="btn btn-soft-red btn-sm" onclick="adminCancelItem('OT','${esc(o.request_id)}','${esc(o.name)} • โอทีวันที่ ${esc(shortDate(o.ot_date))}')">↩️ ยกเลิก</button>` : ''}
         </div>
       </div>`;
     }
@@ -1801,7 +1880,7 @@
       };
     }
 
-    function renderPending(vacs, ots, unacks) {
+    function renderPending(vacs, ots, unacks, processedLeaves, processedOTs) {
       const total = vacs.length + ots.length + unacks.length;
       document.querySelectorAll('[data-pending-count]').forEach(el => { el.textContent = total; el.classList.toggle('hidden', total === 0); });
       $('pendVacCount').textContent = `${vacs.length} รายการ`;
@@ -1810,6 +1889,36 @@
       $('pendingVacations').innerHTML = vacs.length ? vacs.map(l => leaveCard(l, 'DECIDE')).join('') : emptyState('✨', 'ไม่มีใบลาพักร้อนค้างอนุมัติ');
       $('pendingOts').innerHTML = ots.length ? ots.map(o => otCard(o, true)).join('') : emptyState('✨', 'ไม่มีคำขอโอทีค้างอนุมัติ');
       $('unackLeaves').innerHTML = unacks.length ? unacks.map(l => leaveCard(l, 'ACK')).join('') : emptyState('✨', 'ไม่มีใบลาค้างรับทราบ');
+
+      const pList = [
+        ...(processedLeaves || []).map(l => ({ kind: 'leave', d: l.start_date, l })),
+        ...(processedOTs || []).map(o => ({ kind: 'ot', d: o.ot_date, o }))
+      ].sort((a, b) => String(b.d).localeCompare(String(a.d)));
+      const pCntEl = $('processedReqCount');
+      const pWrap = $('processedRequests');
+      if (pCntEl) pCntEl.textContent = `${pList.length} รายการ`;
+      if (pWrap) {
+        pWrap.innerHTML = pList.length
+          ? pList.map(it => it.kind === 'leave' ? leaveCard(it.l, 'NONE') : otCard(it.o, false)).join('')
+          : emptyState('🗂️', 'ยังไม่มีใบลาหรือโอทีที่ดำเนินการแล้วในเดือนนี้');
+      }
+    }
+
+    async function adminCancelItem(kind, requestId, label) {
+      const reason = await modal({
+        title: `ยกเลิกรายการหลังอนุมัติ`,
+        body: `ยืนยันยกเลิก "${label}"?\nระบบจะคืนสิทธิ์ลา (ถ้ามี), คำนวณเวลาวันนั้นใหม่ และส่ง LINE แจ้งพนักงานอัตโนมัติ`,
+        confirmText: '↩️ ยืนยันยกเลิก',
+        confirmClass: 'btn-soft-red',
+        input: true,
+        inputPlaceholder: 'ระบุเหตุผลในการยกเลิก (ไม่บังคับ)...'
+      });
+      if (reason === null) return;
+      try {
+        await call(kind === 'OT' ? 'adminCancelOT' : 'adminCancelLeave', requestId, reason.trim());
+        toast('ยกเลิกรายการ คืนสิทธิ์ และคำนวณวันนั้นใหม่เรียบร้อยแล้ว', 'success');
+        loadInit();
+      } catch (err) { toast(err.message, 'error'); }
     }
 
     // สรุปความพร้อมก่อนปิดงวด (ใช้ทั้งหน้าภาพรวมและตอนกดปิดงวด)

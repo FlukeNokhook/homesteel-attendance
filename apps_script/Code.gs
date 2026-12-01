@@ -134,6 +134,16 @@ function handleLiffAction(action, body) {
     };
   }
 
+  if (action === 'liff_cancel_leave') {
+    const res = withScriptLock(() => cancelLeaveRequest(payload.request_id, emp.employee_id, payload.reason, false));
+    return { status: 'ok', data: res, message: 'ยกเลิกใบลาและคืนสิทธิ์เรียบร้อยแล้วครับ' };
+  }
+
+  if (action === 'liff_cancel_ot') {
+    const res = withScriptLock(() => cancelOTRequest(payload.request_id, emp.employee_id, payload.reason, false));
+    return { status: 'ok', data: res, message: 'ยกเลิกคำขอโอทีเรียบร้อยแล้วครับ' };
+  }
+
   throw new Error('ไม่รู้จักคำสั่งที่ร้องขอ: ' + action);
 }
 
@@ -144,17 +154,41 @@ function adminGetInitData(adminSecret, yearMonth) {
   ensureVacationQuotaColumn();
   const ym = yearMonth || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
   const period = withScriptLock(() => repoGetOrCreatePeriod(ym + '-01'));
+  const settings = repoGetSettings();
   return {
     yearMonth: ym,
     period: { year_month: period.year_month, status: period.status, locked_by: period.locked_by, locked_at: period.locked_at },
+    autoAbsentNotify: String(settings.AUTO_ABSENT_LINE_NOTIFY || 'FALSE').toUpperCase() === 'TRUE',
     employees: repoGetEmployees().filter(isActiveEmp).map(e => ({
       employee_id: e.employee_id, code: e.code || e.employee_id, name: e.name, nickname: e.nickname || '', department: e.department || ''
     })),
     pendingVacations: listPendingVacationLeaves(),
     unackLeaves: listUnacknowledgedLeaves(),
     pendingOTs: listPendingOTs(),
+    processedLeaves: listMonthProcessedLeaves(ym),
+    processedOTs: listMonthProcessedOTs(ym),
     overview: getMonthOverview(ym)
   };
+}
+
+function adminCancelLeave(adminSecret, requestId, reason) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => cancelLeaveRequest(requestId, 'ADMIN', reason, true));
+}
+
+function adminCancelOT(adminSecret, requestId, reason) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => cancelOTRequest(requestId, 'ADMIN', reason, true));
+}
+
+function adminSendAbsentReminders(adminSecret, yearMonth, targetItems) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => sendAbsentLineReminders(yearMonth, targetItems, 'ADMIN'));
+}
+
+function adminToggleAutoAbsentNotify(adminSecret, enabled) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => setAutoAbsentLineNotify(enabled, 'ADMIN'));
 }
 
 function adminDecideItem(adminSecret, targetType, requestId, isApproved, rejectReason, otOptions) {
