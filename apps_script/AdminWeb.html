@@ -322,6 +322,27 @@
       .req-actions .btn { flex: 1; justify-content: center; }
       .toast-wrap { left: 14px; right: 14px; bottom: 80px; }
     }
+    /* Accounting Summary Tab */
+    .acc-chart { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; align-items: end; height: 190px; padding: 14px 10px 6px; background: #f8fafc; border: 1px solid var(--border); border-radius: 12px; }
+    .acc-bar-col { display: flex; flex-direction: column; align-items: center; gap: 5px; height: 100%; justify-content: flex-end; cursor: pointer; }
+    .acc-bar-val { font-size: 10.5px; color: var(--text-2); font-weight: 600; white-space: nowrap; }
+    .acc-bar-track { width: 100%; max-width: 38px; height: 125px; display: flex; align-items: flex-end; justify-content: center; background: #e2e8f0; border-radius: 7px; overflow: hidden; }
+    .acc-bar-fill { width: 100%; background: linear-gradient(180deg, #60a5fa, #2563eb); border-radius: 7px 7px 0 0; transition: height .3s ease; min-height: 2px; }
+    .acc-bar-col.selected .acc-bar-fill { background: linear-gradient(180deg, #34d399, #059669); }
+    .acc-bar-col.selected .acc-bar-lbl { color: #059669; font-weight: 700; }
+    .acc-bar-lbl { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+    .acc-tbl th, .acc-tbl td { padding: 8px 10px; font-size: 12.5px; white-space: nowrap; }
+    .acc-tbl th:first-child, .acc-tbl td:first-child { position: sticky; left: 0; background: #fff; z-index: 2; border-right: 1px solid var(--border); min-width: 220px; text-align: left; }
+    .acc-tbl thead th:first-child { background: #f8fafc; z-index: 3; }
+    .acc-tbl .acc-sel-col { background: #ecfdf5 !important; font-weight: 700; color: #065f46; }
+    .acc-tbl thead .acc-sel-col { background: #d1fae5 !important; color: #065f46; }
+    .acc-tbl .acc-tot-col { background: #eff6ff; font-weight: 700; color: #1e3a8a; border-left: 2px solid #bfdbfe; }
+    .acc-tbl tr.acc-row-summary td { background: #f1f5f9; font-weight: 700; border-top: 2px solid #cbd5e1; }
+    .acc-tbl tr.acc-row-summary td:first-child { background: #f1f5f9; }
+    .acc-tbl tr.acc-row-deduct td:first-child { color: #991b1b; }
+    .acc-tbl tr.acc-row-count td { background: #fefce8; font-weight: 600; }
+    .acc-tbl tr.acc-row-count td:first-child { background: #fefce8; }
+    .acc-tbl tr.acc-row-section td { background: #f8fafc; font-weight: 700; color: #334155; }
   </style>
 </head>
 <body>
@@ -361,6 +382,7 @@
       <button class="nav-item" data-tab="person"><span class="ico">👤</span>ตรวจสอบรายคน</button>
       <div class="nav-group">สิ้นเดือน</div>
       <button class="nav-item" data-tab="payroll"><span class="ico">💰</span>เงินเดือน & สลิป</button>
+      <button class="nav-item" data-tab="accounting"><span class="ico">📑</span>สรุปบัญชีเงินเดือน</button>
       <button class="nav-item" data-tab="close"><span class="ico">🔒</span>ปิดงวด & ส่งออกไฟล์</button>
       <div class="nav-group">ระบบ</div>
       <button class="nav-item" data-tab="settings"><span class="ico">⚙️</span>ตั้งค่าระบบ</button>
@@ -762,6 +784,38 @@
         </div>
       </section>
 
+      <!-- Tab: Accounting Summary -->
+      <section id="tab-accounting" class="hidden">
+        <div class="card">
+          <div class="pay-toolbar">
+            <div class="pay-toolbar-group">
+              <button class="btn btn-primary btn-sm" onclick="syncAccountingFromTab()" title="ดึงยอดเงินเดือนสุทธิ/รายการรับ-หักของเดือนที่เลือก บันทึกลงชีตสรุปบัญชีเงินเดือน">📊 อัปเดตยอดเดือนนี้ลงสรุปบัญชี</button>
+              <button class="btn btn-ghost btn-sm" onclick="loadAccountingSummary()">🔄 รีเฟรช</button>
+              <a id="openAccSheetLink" href="#" target="_blank" class="btn btn-ghost btn-sm hidden">📄 เปิด Sheet</a>
+            </div>
+            <div class="pay-toolbar-group">
+              <button class="btn btn-soft-blue btn-sm" onclick="printAccountingSummary()">🖨️ พิมพ์ส่งบัญชี</button>
+              <button class="btn btn-success btn-sm" onclick="downloadAccountingExcel()">⬇️ ส่งออก Excel</button>
+            </div>
+          </div>
+          <div id="accStats" class="stats stats-row-5" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:16px;"></div>
+          <div style="margin-bottom:16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <div style="font-weight:700; font-size:14px;">📈 ยอดจ่ายเงินเดือนสุทธิรายเดือน (ม.ค.–ธ.ค.)</div>
+              <div class="card-sub">คลิกแท่งเดือนเพื่อดูยอดเดือนนั้น • <span style="color:#059669; font-weight:700;">■ สีเขียว</span> = เดือนที่เลือก</div>
+            </div>
+            <div id="accChartWrap"></div>
+          </div>
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <div style="font-weight:700; font-size:14px;">📑 ตารางสรุปบัญชีเงินเดือนทั้งปี (ม.ค.–ธ.ค. + รวมทั้งปี)</div>
+              <div id="accYearNote" class="card-sub"></div>
+            </div>
+            <div id="accTableWrap"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- Tab: Close & Export -->
       <section id="tab-close" class="hidden">
         <div class="callout warn">
@@ -885,6 +939,7 @@
       pending: ['อนุมัติ / รับทราบ', 'อนุมัติลาพักร้อน-โอที และกดรับทราบใบลากิจ-ลาป่วย'],
       import: ['นำเข้าเวลาสแกนนิ้ว', 'สำหรับช่วงที่ดึงข้อมูลแบบ Manual'],
       payroll: ['เงินเดือน & สลิป', 'เชื่อม Google Sheet เงินเดือน แก้ไขรายได้/รายการหัก และพิมพ์สลิป'],
+      accounting: ['สรุปบัญชีเงินเดือน', 'ตารางสรุปยอดจ่ายเงินเดือนทั้งปี (ม.ค.–ธ.ค.) พร้อมกราฟและส่งออกส่งฝ่ายบัญชี'],
       close: ['ปิดงวด & ส่งออกไฟล์', 'ส่งออกไฟล์เข้า Excel เงินเดือนและล็อกงวด'],
       settings: ['ตั้งค่าระบบ', 'จัดการทะเบียนพนักงานและวันหยุดนักขัตฤกษ์ (มีผลกับทั้งระบบ)']
     };
@@ -1027,6 +1082,7 @@
         if (STATE.currentTab === 'matrix') loadMatrix();
         if (STATE.currentTab === 'person') loadPerson();
         if (STATE.currentTab === 'payroll') { loadPayroll(); loadBonuses(); if (!$('psub-commission').classList.contains('hidden')) loadCommission(); }
+        if (STATE.currentTab === 'accounting') loadAccountingSummary();
       } catch (err) {
         if (fromLogin) {
           sessionStorage.removeItem('hs_admin');
@@ -1045,6 +1101,7 @@
       if (tab === 'matrix') loadMatrix();
       if (tab === 'person') loadPerson();
       if (tab === 'payroll') { loadPayroll(); loadBonuses(); }
+      if (tab === 'accounting') loadAccountingSummary();
       if (tab === 'settings') { loadEmpDirectory(); loadHolidays(); }
     }
 
@@ -4138,6 +4195,187 @@
         toast(isEdit ? 'บันทึกข้อมูลพนักงานเรียบร้อย' : 'เพิ่มพนักงานใหม่เรียบร้อย', 'success');
         loadInit();
       } catch (err) { toast(err.message, 'error'); }
+    }
+
+    /* ================= Accounting Summary Tab ================= */
+    let ACC_DATA = null;
+    const TH_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+
+    function fmtMoney(v) {
+      const n = Number(v) || 0;
+      if (n === 0) return '-';
+      return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function fmtCompactMoney(v) {
+      const n = Number(v) || 0;
+      if (n === 0) return '';
+      if (Math.abs(n) >= 1000000) return (n / 1000000).toFixed(2) + 'M';
+      if (Math.abs(n) >= 1000) return Math.round(n / 1000) + 'k';
+      return String(Math.round(n));
+    }
+
+    async function loadAccountingSummary() {
+      const ym = $('monthPicker').value;
+      $('accTableWrap').innerHTML = emptyState('⏳', 'กำลังโหลดตารางสรุปบัญชีเงินเดือน...');
+      try {
+        const res = await call('adminGetAccountingSummary', ym);
+        ACC_DATA = res;
+        if (!res.ok) {
+          $('accStats').innerHTML = '';
+          $('accChartWrap').innerHTML = '';
+          $('accTableWrap').innerHTML = `<div class="callout warn"><span>⚠️</span><div>${esc(res.message || 'ไม่พบข้อมูลสรุปบัญชีเงินเดือน')}</div></div>`;
+          return;
+        }
+        if (res.sheetUrl) {
+          const lnk = $('openAccSheetLink');
+          lnk.href = res.sheetUrl;
+          lnk.classList.remove('hidden');
+        }
+        renderAccountingSummary(res);
+      } catch (err) {
+        $('accTableWrap').innerHTML = `<div class="callout warn"><span>⚠️</span><div>${esc(err.message)}</div></div>`;
+      }
+    }
+
+    function selectAccMonth(monthIdx1Based) {
+      const yr = (ACC_DATA && ACC_DATA.year) || Number(($('monthPicker').value || '').slice(0, 4)) || new Date().getFullYear();
+      const ym = `${yr}-${String(monthIdx1Based).padStart(2, '0')}`;
+      $('monthPicker').value = ym;
+      updatePageHeader();
+      if (ACC_DATA) {
+        ACC_DATA.selectedMonth = monthIdx1Based;
+        renderAccountingSummary(ACC_DATA);
+      }
+    }
+
+    function renderAccountingSummary(data) {
+      const selIdx = Math.max(0, Math.min(11, (Number(data.selectedMonth) || 1) - 1));
+      const selMonthLabel = TH_MONTHS_SHORT[selIdx] + ' ' + ((data.year || 2026) + 543);
+      const selInc = Number((data.monthlyIncome || [])[selIdx]) || 0;
+      const selDed = Number((data.monthlyDeduct || [])[selIdx]) || 0;
+      const selNet = Number((data.monthlyNet || [])[selIdx]) || 0;
+      const selEmp = Number((data.monthlyEmp || [])[selIdx]) || 0;
+      const yearNet = (data.monthlyNet || []).reduce((a, b) => a + (Number(b) || 0), 0);
+      const avgPerEmp = selEmp > 0 ? (selNet / selEmp) : 0;
+
+      $('accStats').innerHTML = [
+        statCard('💵', 'var(--green-soft)', `ยอดจ่ายสุทธิ (${selMonthLabel})`, selNet.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), 'บาท'),
+        statCard('📈', 'var(--brand-soft)', `รายได้รวม (${selMonthLabel})`, selInc.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), 'บาท'),
+        statCard('📉', 'var(--red-soft)', `รายการหักรวม (${selMonthLabel})`, selDed.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), 'บาท'),
+        statCard('🏦', '#f5f3ff', `ยอดจ่ายสุทธิรวมทั้งปี ${(data.year || 2026) + 543}`, yearNet.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), selEmp > 0 ? `บาท (เฉลี่ย ${Math.round(avgPerEmp).toLocaleString()} บ./คน)` : 'บาท')
+      ].join('');
+
+      // Pure-CSS Bar Chart (Jan–Dec)
+      const nets = data.monthlyNet || Array(12).fill(0);
+      const maxNet = Math.max(1, ...nets.map(v => Math.abs(Number(v) || 0)));
+      $('accChartWrap').innerHTML = `<div class="acc-chart">${nets.map((v, i) => {
+        const val = Number(v) || 0;
+        const pct = val > 0 ? Math.max(4, Math.round((val / maxNet) * 100)) : 0;
+        const isSel = i === selIdx;
+        return `<div class="acc-bar-col ${isSel ? 'selected' : ''}" onclick="selectAccMonth(${i + 1})" title="${TH_MONTHS_SHORT[i]}: ${val.toLocaleString('en-US', { minimumFractionDigits: 2 })} บาท">
+          <div class="acc-bar-val">${esc(fmtCompactMoney(val))}</div>
+          <div class="acc-bar-track"><div class="acc-bar-fill" style="height:${pct}%;"></div></div>
+          <div class="acc-bar-lbl">${TH_MONTHS_SHORT[i]}</div>
+        </div>`;
+      }).join('')}</div>`;
+
+      $('accYearNote').textContent = `ปีงบประมาณ พ.ศ. ${(data.year || 2026) + 543} • คอลัมน์สีเขียว = เดือนที่เลือก (${selMonthLabel})`;
+
+      const rows = data.rows || [];
+      if (!rows.length) {
+        $('accTableWrap').innerHTML = emptyState('📭', 'ยังไม่มีข้อมูลในชีต "สรุปบัญชีเงินเดือน" — กด "📊 อัปเดตยอดเดือนนี้ลงสรุปบัญชี" ได้เลยครับ');
+        return;
+      }
+
+      const thMonths = TH_MONTHS_SHORT.map((m, i) => `<th class="num ${i === selIdx ? 'acc-sel-col' : ''}" style="cursor:pointer;" onclick="selectAccMonth(${i + 1})">${m}</th>`).join('');
+      const bodyRows = rows.map(r => {
+        const rowCls = r.kind === 'summary' ? 'acc-row-summary'
+          : r.kind === 'deduct' ? 'acc-row-deduct'
+          : r.kind === 'count' ? 'acc-row-count'
+          : r.kind === 'section' ? 'acc-row-section' : '';
+        const tds = (r.months || []).map((v, i) => {
+          const disp = r.kind === 'section' ? '' : (r.kind === 'count' ? (v > 0 ? String(Math.round(v)) : '-') : fmtMoney(v));
+          return `<td class="num mono ${i === selIdx ? 'acc-sel-col' : ''}">${esc(disp)}</td>`;
+        }).join('');
+        const totDisp = r.kind === 'section' ? '' : (r.kind === 'count' ? (r.total > 0 ? `เฉลี่ย ${r.total}` : '-') : fmtMoney(r.total));
+        return `<tr class="${rowCls}"><td>${esc(r.label)}</td>${tds}<td class="num mono acc-tot-col">${esc(totDisp)}</td></tr>`;
+      }).join('');
+
+      $('accTableWrap').innerHTML = `<div class="table-wrap" style="overflow:auto; max-height:68vh;">
+        <table class="acc-tbl">
+          <thead><tr><th>รายการ</th>${thMonths}<th class="num acc-tot-col">รวมทั้งปี</th></tr></thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+      </div>`;
+    }
+
+    async function syncAccountingFromTab() {
+      const ym = $('monthPicker').value;
+      const ok = await modal({
+        title: `บันทึกสรุปบัญชีเดือน ${ymLabel(ym)}?`,
+        body: 'ระบบจะดึงยอดจากหน้าเงินเดือน (Calculation) ของงวดนี้ไปอัปเดตลงคอลัมน์เดือนนี้ในชีต "สรุปบัญชีเงินเดือน" และรีเฟรชตารางทันทีครับ',
+        confirmText: '📊 อัปเดตเลย'
+      });
+      if (!ok) return;
+      try {
+        const res = await call('adminSyncAccountingSummary', ym);
+        if (res && res.ok) {
+          toast(`อัปเดตสรุปบัญชีเดือน ${ymLabel(ym)} เรียบร้อย (${res.updatedRows} รายการ)`, 'success');
+          loadAccountingSummary();
+        } else {
+          toast((res && res.message) || 'อัปเดตไม่สำเร็จ', 'error');
+        }
+      } catch (err) { toast(err.message, 'error'); }
+    }
+
+    function buildAccountingExportHtml(data) {
+      const yrTh = (data.year || 2026) + 543;
+      const thMonths = TH_MONTHS_SHORT.map(m => `<th>${m}</th>`).join('');
+      const body = (data.rows || []).map(r => {
+        const bg = r.kind === 'summary' ? '#e2e8f0' : r.kind === 'count' ? '#fef9c3' : r.kind === 'section' ? '#f8fafc' : '#ffffff';
+        const fw = (r.kind === 'summary' || r.kind === 'count' || r.kind === 'section') ? 'bold' : 'normal';
+        const tds = (r.months || []).map(v => {
+          const disp = r.kind === 'section' ? '' : (r.kind === 'count' ? (v > 0 ? Math.round(v) : '') : (v !== 0 ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''));
+          return `<td style="text-align:right; background:${bg}; font-weight:${fw};">${disp}</td>`;
+        }).join('');
+        const tot = r.kind === 'section' ? '' : (r.kind === 'count' ? (r.total > 0 ? r.total : '') : (r.total !== 0 ? r.total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''));
+        return `<tr><td style="text-align:left; background:${bg}; font-weight:${fw};">${esc(r.label)}</td>${tds}<td style="text-align:right; background:#eff6ff; font-weight:bold;">${tot}</td></tr>`;
+      }).join('');
+      return `<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><style>
+        body { font-family: 'Sarabun', Tahoma, sans-serif; padding: 16px; color: #0f172a; }
+        h2 { margin: 0 0 4px; font-size: 16px; }
+        p { margin: 0 0 12px; font-size: 12px; color: #475569; }
+        table { border-collapse: collapse; width: 100%; font-size: 11px; }
+        th, td { border: 1px solid #94a3b8; padding: 4px 6px; white-space: nowrap; }
+        th { background: #1e3a8a; color: #ffffff; text-align: center; }
+        @page { size: A4 landscape; margin: 10mm; }
+        @media print { body { padding: 0; } }
+      </style></head><body>
+        <h2>สรุปบัญชีเงินเดือน บริษัท โฮมสตีล ขอนแก่น (HomesteelKK) — ปี พ.ศ. ${yrTh}</h2>
+        <p>พิมพ์เมื่อ: ${new Date().toLocaleString('th-TH')}</p>
+        <table><thead><tr><th>รายการ</th>${thMonths}<th>รวมทั้งปี</th></tr></thead><tbody>${body}</tbody></table>
+      </body></html>`;
+    }
+
+    function downloadAccountingExcel() {
+      if (!ACC_DATA || !ACC_DATA.rows || !ACC_DATA.rows.length) { toast('ยังไม่มีข้อมูลสรุปบัญชีให้ส่งออกครับ', 'error'); return; }
+      const html = buildAccountingExportHtml(ACC_DATA);
+      const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `สรุปบัญชีเงินเดือน_${ACC_DATA.year || new Date().getFullYear()}.xls`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      toast('ดาวน์โหลดไฟล์สรุปบัญชีเงินเดือน (.xls) เรียบร้อยครับ', 'success');
+    }
+
+    function printAccountingSummary() {
+      if (!ACC_DATA || !ACC_DATA.rows || !ACC_DATA.rows.length) { toast('ยังไม่มีข้อมูลสรุปบัญชีให้พิมพ์ครับ', 'error'); return; }
+      const w = window.open('', '_blank');
+      if (!w) { toast('กรุณาอนุญาต Pop-up เพื่อพิมพ์เอกสารครับ', 'error'); return; }
+      w.document.open();
+      w.document.write(buildAccountingExportHtml(ACC_DATA) + '<script>window.onload=function(){window.print();}<\/script>');
+      w.document.close();
     }
 
     // รีเฟรชหน้า Dashboard อัตโนมัติแบบเงียบๆ (ทุก 60 วินาที และตอนสลับหน้าจอกลับมา)

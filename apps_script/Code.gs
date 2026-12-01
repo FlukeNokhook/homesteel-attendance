@@ -391,3 +391,8 @@ function adminSyncAccountingSummary(adminSecret, yearMonth) {
   verifyAdminSecret(adminSecret);
   return withScriptLock(() => updateMonthlyAccountingSummary(yearMonth, 'ADMIN'));
 }
+
+function adminGetAccountingSummary(adminSecret, yearMonth) {
+  verifyAdminSecret(adminSecret);
+  return getAccountingSummaryData(yearMonth);
+}

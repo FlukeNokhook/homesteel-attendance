@@ -1676,3 +1676,101 @@ function updateMonthlyAccountingSummary(yearMonth, actor) {
   repoAppendAuditLog(actor || 'admin', 'SYNC_ACCOUNTING_SUMMARY', 'สรุปบัญชีเงินเดือน', ym, null, { updatedRows: updatedRows, empCount: acc.empCount }, 'อัปเดตสรุปบัญชีเงินเดือนอัตโนมัติ');
   return { ok: true, updatedRows: updatedRows, month: ym };
 }
+
+/**
+ * อ่านข้อมูลชีต "สรุปบัญชีเงินเดือน" (ม.ค.–ธ.ค. + รวมทั้งปี) สำหรับแสดงบน Dashboard
+ */
+function getAccountingSummaryData(yearMonth) {
+  const ym = String(yearMonth || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM')).trim();
+  const [yr, mo] = ym.split('-').map(Number);
+  const payrollSs = getPayrollDb();
+  const sumSheet = payrollSs.getSheetByName('สรุปบัญชีเงินเดือน');
+  const sheetUrl = payrollSs.getUrl() + (sumSheet ? ('#gid=' + sumSheet.getSheetId()) : '');
+
+  if (!sumSheet) {
+    return { ok: false, message: 'ไม่พบชีต "สรุปบัญชีเงินเดือน" ใน Google Sheet เงินเดือนครับ', sheetUrl: sheetUrl, rows: [] };
+  }
+
+  const lastRow = Math.min(sumSheet.getLastRow(), 50);
+  const lastCol = Math.min(Math.max(sumSheet.getLastColumn(), 13), 15);
+  if (lastRow < 2) {
+    return { ok: true, year: yr, selectedMonth: mo, sheetUrl: sheetUrl, rows: [], monthlyNet: Array(12).fill(0), monthlyIncome: Array(12).fill(0), monthlyDeduct: Array(12).fill(0), monthlyEmp: Array(12).fill(0) };
+  }
+
+  const grid = sumSheet.getRange(1, 1, lastRow, lastCol).getValues();
+  const rows = [];
+  const monthlyIncome = Array(12).fill(0);
+  const monthlyDeduct = Array(12).fill(0);
+  const monthlyNet = Array(12).fill(0);
+  const monthlyEmp = Array(12).fill(0);
+  let hasExplicitNetRow = false;
+
+  for (let r = 1; r < grid.length; r++) {
+    const label = String(grid[r][0] || '').trim();
+    if (!label) continue;
+
+    const months = [];
+    let hasAnyNum = false;
+    for (let m = 0; m < 12; m++) {
+      const raw = grid[r][m + 1];
+      const n = (raw === '' || raw === null || raw === undefined) ? 0 : Number(raw);
+      const val = isNaN(n) ? 0 : round2(n);
+      if (val !== 0) hasAnyNum = true;
+      months.push(val);
+    }
+
+    const isCount = label.indexOf('จำนวนพนักงาน') !== -1;
+    const isTotal = label.indexOf('รวม') !== -1 || label.indexOf('สุทธิ') !== -1 || label.indexOf('ยอดโอน') !== -1;
+    const isDeduct = !isTotal && !isCount && (
+      label.indexOf('หัก') !== -1 || label.indexOf('ประกันสังคม') !== -1 ||
+      label.indexOf('กองทุน') !== -1 || label.indexOf('มัดจำ') !== -1 || label.indexOf('ภาษี') !== -1
+    );
+    const kind = isCount ? 'count' : (isTotal ? 'summary' : (!hasAnyNum && label.indexOf('-') === -1 && label.length < 30 ? 'section' : (isDeduct ? 'deduct' : 'income')));
+
+    // คอลัมน์รวมทั้งปี: สำหรับจำนวนพนักงานคิดเป็นค่าเฉลี่ยเดือนที่มีข้อมูล ที่เหลือรวม 12 เดือน
+    let total = 0;
+    if (isCount) {
+      const activeMonths = months.filter(v => v > 0);
+      total = activeMonths.length ? round2(activeMonths.reduce((a, b) => a + b, 0) / activeMonths.length) : 0;
+      for (let m = 0; m < 12; m++) monthlyEmp[m] = months[m];
+    } else {
+      total = round2(months.reduce((a, b) => a + b, 0));
+    }
+
+    if (isTotal && (label.indexOf('สุทธิ') !== -1 || label.indexOf('จ่าย') !== -1 || label.indexOf('โอน') !== -1 || label.indexOf('รวมทั้งหมด') !== -1)) {
+      hasExplicitNetRow = true;
+      for (let m = 0; m < 12; m++) monthlyNet[m] = months[m];
+    } else if (!isTotal && !isCount && kind !== 'section') {
+      for (let m = 0; m < 12; m++) {
+        if (kind === 'deduct' || months[m] < 0) monthlyDeduct[m] = round2(monthlyDeduct[m] + Math.abs(months[m]));
+        else monthlyIncome[m] = round2(monthlyIncome[m] + months[m]);
+      }
+    }
+
+    rows.push({
+      rowIndex: r + 1,
+      label: label,
+      kind: kind,
+      months: months,
+      total: total
+    });
+  }
+
+  if (!hasExplicitNetRow) {
+    for (let m = 0; m < 12; m++) {
+      monthlyNet[m] = round2(monthlyIncome[m] - monthlyDeduct[m]);
+    }
+  }
+
+  return {
+    ok: true,
+    year: yr,
+    selectedMonth: mo,
+    sheetUrl: sheetUrl,
+    rows: rows,
+    monthlyIncome: monthlyIncome,
+    monthlyDeduct: monthlyDeduct,
+    monthlyNet: monthlyNet,
+    monthlyEmp: monthlyEmp
+  };
+}
