@@ -125,6 +125,17 @@ window.addEventListener('load', async () => {
   }
 });
 
+function setLoading(show, title) {
+  const el = $('busyOverlay');
+  if (!el) return;
+  if (show) {
+    $('busyTitle').textContent = title || 'กำลังบันทึกข้อมูล...';
+    el.classList.remove('hidden');
+  } else {
+    el.classList.add('hidden');
+  }
+}
+
 function showStatusError(msg) {
   $('statusSpinner').classList.add('hidden');
   $('statusMsg').textContent = msg;
@@ -432,7 +443,8 @@ async function submitLeave(e) {
   }
 
   const btn = $('btnSubmitLeave');
-  btn.disabled = true; btn.textContent = 'กำลังส่งใบลา...';
+  btn.disabled = true;
+  setLoading(true, ATTACHMENT ? 'กำลังอัปโหลดรูปและส่งใบลา...' : 'กำลังส่งใบลา...');
   try {
     const res = await callApi('liff_submit_leave', {
       leave_type: radioVal('leaveType'),
@@ -446,15 +458,22 @@ async function submitLeave(e) {
       attachment_base64: ATTACHMENT,
       attachment_mime: 'image/jpeg'
     });
+    setLoading(false);
     $('leaveReason').value = '';
     $('urgentReason').value = '';
     clearFile();
+    if (res.data) {
+      DATA.leaves = [res.data, ...(DATA.leaves || [])];
+    }
     await sheet({ html: '<div class="success-ico">✅</div>', title: 'ส่งเรียบร้อยแล้ว', body: res.message, confirmText: 'ดูประวัติ', hideCancel: true });
-    await loadData();
     document.querySelector('input[name="histFilter"][value="leave"]').checked = true;
     renderHistory();
     switchTab('history');
-  } catch (err) { toast(err.message, true); }
+    loadData(); // อัปเดตโควตาและข้อมูลล่าสุดในพื้นหลัง ไม่ต้องรอค้าง
+  } catch (err) {
+    setLoading(false);
+    toast(err.message, true);
+  }
   finally { btn.disabled = false; btn.textContent = 'ส่งใบลา'; }
 }
 
@@ -468,7 +487,7 @@ function triggerUploadLaterCert(requestId) {
 async function onLaterCertSelected() {
   const f = $('laterCertInput').files[0];
   if (!f || !LATER_CERT_REQ_ID) return;
-  toast('กำลังอัปโหลดใบรับรองแพทย์...');
+  setLoading(true, 'กำลังอัปโหลดใบรับรองแพทย์...');
   try {
     const b64 = await compressImage(f);
     const res = await callApi('liff_upload_med_cert', {
@@ -476,9 +495,13 @@ async function onLaterCertSelected() {
       attachment_base64: b64,
       attachment_mime: 'image/jpeg'
     });
+    setLoading(false);
     toast(res.message);
-    await loadData();
-  } catch (err) { toast(err.message, true); }
+    loadData();
+  } catch (err) {
+    setLoading(false);
+    toast(err.message, true);
+  }
 }
 
 /* ================= OT Form ================= */
@@ -546,10 +569,13 @@ async function submitOT(e) {
     slots.push({ start_time: s2, end_time: e2 });
   }
 
-  btn.disabled = true; btn.textContent = slots.length > 1 ? 'กำลังส่งคำขอ (2 ช่วงเวลา)...' : 'กำลังส่งคำขอ...';
+  btn.disabled = true;
+  setLoading(true, slots.length > 1 ? 'กำลังส่งคำขอโอที (ช่วงที่ 1/2)...' : 'กำลังส่งคำขอโอที...');
   try {
     let lastMsg = '';
+    const created = [];
     for (let i = 0; i < slots.length; i++) {
+      if (i > 0) setLoading(true, `กำลังส่งคำขอโอที (ช่วงที่ ${i + 1}/${slots.length})...`);
       const res = await callApi('liff_submit_ot', {
         ot_date: otDate,
         start_time: slots[i].start_time,
@@ -558,19 +584,27 @@ async function submitOT(e) {
         reason: reason
       });
       lastMsg = res.message;
+      if (res.data) created.push(res.data);
     }
+    setLoading(false);
     $('otJob').value = '';
     $('otReason').value = '';
     toggleOtSlot2(false);
+    if (created.length) {
+      DATA.ots = [...created.reverse(), ...(DATA.ots || [])];
+    }
     const doneMsg = slots.length > 1
       ? `ส่งคำขอโอทีทั้ง 2 ช่วงเวลา (${slots[0].start_time}–${slots[0].end_time} และ ${slots[1].start_time}–${slots[1].end_time}) เรียบร้อยแล้วครับ`
       : lastMsg;
     await sheet({ html: '<div class="success-ico">✅</div>', title: 'ส่งเรียบร้อยแล้ว', body: doneMsg, confirmText: 'ดูประวัติ', hideCancel: true });
-    await loadData();
     document.querySelector('input[name="histFilter"][value="ot"]').checked = true;
     renderHistory();
     switchTab('history');
-  } catch (err) { toast(err.message, true); }
+    loadData();
+  } catch (err) {
+    setLoading(false);
+    toast(err.message, true);
+  }
   finally { btn.disabled = false; btn.textContent = 'ส่งคำขอโอที'; }
 }
 
@@ -578,7 +612,8 @@ async function submitOT(e) {
 async function submitMissedScan(e) {
   e.preventDefault();
   const btn = $('btnSubmitMs');
-  btn.disabled = true; btn.textContent = 'กำลังส่ง...';
+  btn.disabled = true;
+  setLoading(true, 'กำลังแจ้งลืมสแกนนิ้ว...');
   try {
     const res = await callApi('liff_report_missed_scan', {
       work_date: $('msDate').value,
@@ -586,10 +621,14 @@ async function submitMissedScan(e) {
       approx_time: $('msTime').value,
       reason: $('msReason').value.trim()
     });
+    setLoading(false);
     $('msReason').value = '';
     toast(res.message);
-    await loadData();
-  } catch (err) { toast(err.message, true); }
+    loadData();
+  } catch (err) {
+    setLoading(false);
+    toast(err.message, true);
+  }
   finally { btn.disabled = false; btn.textContent = 'แจ้งลืมสแกนนิ้ว'; }
 }
 
@@ -706,12 +745,18 @@ async function cancelMyRequest(kind, requestId, label) {
     setLoading(true, 'กำลังยกเลิกรายการ...');
     const action = kind === 'ot' ? 'liff_cancel_ot' : 'liff_cancel_leave';
     const res = await callApi(action, { request_id: requestId, reason: reason.trim() });
-    toast(res.message || 'ยกเลิกรายการเรียบร้อยครับ', 'success');
-    await loadAll();
-  } catch (err) {
-    toast(err.message || 'ยกเลิกไม่สำเร็จ', 'error');
-  } finally {
+    if (kind === 'ot') {
+      (DATA.ots || []).forEach(o => { if (o.request_id === requestId) o.status = 'CANCELLED'; });
+    } else {
+      (DATA.leaves || []).forEach(l => { if (l.request_id === requestId) l.status = 'CANCELLED'; });
+    }
     setLoading(false);
+    renderHistory();
+    toast(res.message || 'ยกเลิกรายการเรียบร้อยครับ');
+    loadData();
+  } catch (err) {
+    setLoading(false);
+    toast(err.message || 'ยกเลิกไม่สำเร็จ', true);
   }
 }
 
@@ -815,27 +860,34 @@ async function decideItem(type, id, approved) {
     reason = await sheet({ title: 'ไม่อนุมัติรายการนี้', body: 'ระบุเหตุผลสั้นๆ เพื่อแจ้งพนักงาน (ไม่บังคับ)', input: true, confirmText: 'ยืนยันไม่อนุมัติ', confirmClass: 'btn-danger' });
     if (reason === null) return;
   }
-  toast('กำลังบันทึก...');
+  setLoading(true, approved ? 'กำลังอนุมัติและแจ้ง LINE...' : 'กำลังบันทึกผลการพิจารณา...');
   try {
     const res = await callApi('liff_decide', { target_type: type, target_id: id, approved, reject_reason: reason });
-    // อัปเดตรายการบนหน้าจอทันที ไม่ต้องรอโหลดใหม่ทั้งหน้า
     if (type === 'OT') DATA.pending_ots = (DATA.pending_ots || []).filter(o => o.request_id !== id);
     else DATA.pending_vacations = (DATA.pending_vacations || []).filter(l => l.request_id !== id);
-    renderApprovals();
-    toast(res.message);
-    loadData(); // รีเฟรชเบื้องหลัง
-  } catch (err) { toast(err.message, true); }
-}
-
-async function ackItem(requestId) {
-  toast('กำลังบันทึก...');
-  try {
-    const res = await callApi('liff_acknowledge', { request_id: requestId });
-    DATA.unack_leaves = (DATA.unack_leaves || []).filter(l => l.request_id !== requestId);
+    setLoading(false);
     renderApprovals();
     toast(res.message);
     loadData();
-  } catch (err) { toast(err.message, true); }
+  } catch (err) {
+    setLoading(false);
+    toast(err.message, true);
+  }
+}
+
+async function ackItem(requestId) {
+  setLoading(true, 'กำลังบันทึกรับทราบ...');
+  try {
+    const res = await callApi('liff_acknowledge', { request_id: requestId });
+    DATA.unack_leaves = (DATA.unack_leaves || []).filter(l => l.request_id !== requestId);
+    setLoading(false);
+    renderApprovals();
+    toast(res.message);
+    loadData();
+  } catch (err) {
+    setLoading(false);
+    toast(err.message, true);
+  }
 }
 
 function openApproveOtSheet(id, name, otDate, reqStart, reqEnd, scanIn, scanOut) {
@@ -864,7 +916,8 @@ function openApproveOtSheet(id, name, otDate, reqStart, reqEnd, scanIn, scanOut)
   $('liffOtCancel').onclick = () => { root.innerHTML = ''; };
   $('liffOtOk').onclick = async () => {
     const btn = $('liffOtOk');
-    btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
+    btn.disabled = true;
+    setLoading(true, 'กำลังอนุมัติโอทีและแจ้ง LINE...');
     try {
       const res = await callApi('liff_decide', {
         target_type: 'OT',
@@ -874,12 +927,14 @@ function openApproveOtSheet(id, name, otDate, reqStart, reqEnd, scanIn, scanOut)
         approved_end: $('liffOtEnd').value,
         skip_scan_cap: $('liffOtOffsite').checked
       });
+      setLoading(false);
       root.innerHTML = '';
       DATA.pending_ots = (DATA.pending_ots || []).filter(o => o.request_id !== id);
       renderApprovals();
       toast(res.message);
       loadData();
     } catch (err) {
+      setLoading(false);
       toast(err.message, true);
       btn.disabled = false; btn.textContent = '✓ ยืนยันอนุมัติ';
     }
@@ -907,12 +962,16 @@ async function decideSickItem(requestId, allowBenefit) {
     });
     if (note === null) return;
   }
-  toast('กำลังบันทึก...');
+  setLoading(true, 'กำลังบันทึกและแจ้ง LINE...');
   try {
     const res = await callApi('liff_decide_sick', { request_id: requestId, allow_benefit: allowBenefit, note: note });
     DATA.unack_leaves = (DATA.unack_leaves || []).filter(l => l.request_id !== requestId);
+    setLoading(false);
     renderApprovals();
     toast(res.message);
     loadData();
-  } catch (err) { toast(err.message, true); }
+  } catch (err) {
+    setLoading(false);
+    toast(err.message, true);
+  }
 }
