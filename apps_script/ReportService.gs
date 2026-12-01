@@ -374,10 +374,10 @@ function recomputeDailyForMonth(yearMonth) {
         .filter((t, i, arr) => i === 0 || parseHmToMinutes(t) - parseHmToMinutes(arr[i - 1]) > 2);
 
       const prev = preservedMap[empId + '|' + dateStr];
-      const isCorrected = prev && String(prev.status) === 'CORRECTED';
-      const scanIn = isCorrected ? String(prev.first_in || '') : (dayScans.length > 0 ? dayScans[0] : '');
-      const scanOut = isCorrected ? String(prev.last_out || '') : (dayScans.length > 1 ? dayScans[dayScans.length - 1] : '');
-      const scanCount = isCorrected ? ((scanIn ? 1 : 0) + (scanOut ? 1 : 0)) : dayScans.length;
+      const keepManualTimes = prev && (String(prev.status) === 'CORRECTED' || (String(prev.status) === 'RESOLVED' && (prev.first_in || prev.last_out)));
+      const scanIn = keepManualTimes ? String(prev.first_in || '') : (dayScans.length > 0 ? dayScans[0] : '');
+      const scanOut = keepManualTimes ? String(prev.last_out || '') : (dayScans.length > 1 ? dayScans[dayScans.length - 1] : '');
+      const scanCount = keepManualTimes ? ((scanIn ? 1 : 0) + (scanOut ? 1 : 0)) : dayScans.length;
 
       const dayLeaves = leaves.filter(l => String(l.employee_id) === empId && dateStr >= String(l.start_date) && dateStr <= String(l.end_date));
       const dayOTs = ots.filter(o => String(o.employee_id) === empId && String(o.ot_date) === dateStr);
@@ -438,7 +438,8 @@ function safeRecomputeEmployeeDates(employeeId, startDate, endDate) {
         const dayLeaves = empLeaves.filter(l => dateStr >= String(l.start_date) && dateStr <= String(l.end_date || l.start_date));
         const dayOTs = empOTs.filter(o => String(o.ot_date) === dateStr);
         const computed = computeDayMetrics(emp, dateStr, scanIn, scanOut, scanCount, dayLeaves, dayOTs,
-          isOffDay(dateStr, holidaySet), dateStr > today, settings, existing.admin_note, existing.status === 'CORRECTED' ? 'CORRECTED' : '');
+          isOffDay(dateStr, holidaySet), dateStr > today, settings, existing.admin_note,
+          (existing.status === 'CORRECTED' || existing.status === 'RESOLVED') ? existing.status : '');
         repoUpdateRow(SHEETS.ATTENDANCE_DAILY, existing._rowIndex, computed);
       }
       d.setDate(d.getDate() + 1);
