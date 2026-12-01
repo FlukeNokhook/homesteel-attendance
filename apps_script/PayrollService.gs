@@ -1399,6 +1399,17 @@ function resetAllVacationQuotasToAuto(actor) {
   return { ok: true, cleared: cleared, employees: listAllEmployeesAdmin() };
 }
 
+function ensureAutoVacationQuotaMigration() {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty('MIGRATED_VACATION_AUTO_V1') === '1') return;
+    resetAllVacationQuotasToAuto('SYSTEM_MIGRATION');
+    props.setProperty('MIGRATED_VACATION_AUTO_V1', '1');
+  } catch (e) {
+    Logger.log('ensureAutoVacationQuotaMigration skip: ' + e.message);
+  }
+}
+
 /* ================= Payroll Automations: Diligence Streak, Forbid Absent 3x, Uniform, Accounting Summary ================= */
 
 function getPrevYearMonth(ym) {
