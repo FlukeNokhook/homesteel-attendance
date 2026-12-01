@@ -540,9 +540,9 @@
           <div class="card">
             <div class="pay-toolbar">
               <div class="pay-toolbar-group">
-                <button class="btn btn-primary btn-sm" onclick="syncToPayrollSheet()">📤 ซิงก์เข้า Sheet</button>
-                <button class="btn btn-soft-blue btn-sm" onclick="syncAccountingSummary()">📊 อัปเดตสรุปบัญชี</button>
-                <button class="btn btn-ghost btn-sm" onclick="loadPayroll()">🔄 โหลดยอด</button>
+                <button class="btn btn-primary btn-sm" onclick="syncToPayrollSheet()" title="ส่งเวลาทำงาน, สาย, ขาด, OT, เบี้ยขยัน และค่าพิเศษต่างๆ ไปคำนวณในชีตเงินเดือน">1. ส่งเวลาเข้าคำนวณเงินเดือน</button>
+                <button class="btn btn-soft-blue btn-sm" onclick="syncAccountingSummary()" title="บันทึกยอดสรุปเงินเดือนสุทธิ/ประกันสังคม/ภาษี ของเดือนนี้ลงตารางสรุปส่งบัญชี">2. บันทึกสรุปส่งบัญชี</button>
+                <button class="btn btn-ghost btn-sm" onclick="loadPayroll()" title="ดึงยอดเงินเดือนล่าสุดจาก Google Sheet มาแสดงบนหน้าจอใหม่">🔄 รีเฟรชยอดจาก Sheet</button>
                 <a id="openPayrollSheetLink" href="#" target="_blank" class="btn btn-ghost btn-sm hidden">📄 เปิด Sheet</a>
               </div>
               <div class="pay-toolbar-group">
@@ -885,7 +885,7 @@
       import: ['นำเข้าเวลาสแกนนิ้ว', 'สำหรับช่วงที่ดึงข้อมูลแบบ Manual'],
       payroll: ['เงินเดือน & สลิป', 'เชื่อม Google Sheet เงินเดือน แก้ไขรายได้/รายการหัก และพิมพ์สลิป'],
       close: ['ปิดงวด & ส่งออกไฟล์', 'ส่งออกไฟล์เข้า Excel เงินเดือนและล็อกงวด'],
-      settings: ['ตั้งค่าระบบ', 'จัดการวันหยุดนักขัตฤกษ์และการตั้งค่าอื่นๆ ของระบบ']
+      settings: ['ตั้งค่าระบบ', 'จัดการทะเบียนพนักงานและวันหยุดนักขัตฤกษ์ (มีผลกับทั้งระบบ)']
     };
     const DOW = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
     const MONTH_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -986,10 +986,14 @@
     });
 
     function updatePageHeader() {
-      const meta = TAB_META[STATE.currentTab || 'overview'];
+      const tab = STATE.currentTab || 'overview';
+      const meta = TAB_META[tab];
       if (!meta) return;
+      const isGlobal = tab === 'settings';
       $('pageTitle').textContent = meta[0];
-      $('pageSub').textContent = meta[1] + ' • ' + ymLabel($('monthPicker').value);
+      $('pageSub').textContent = isGlobal ? meta[1] : (meta[1] + ' • ' + ymLabel($('monthPicker').value));
+      const ctrl = document.querySelector('.top-controls');
+      if (ctrl) ctrl.classList.toggle('hidden', isGlobal);
     }
 
     function login() { const v = $('adminSecretInput').value.trim(); if (!v) return; SECRET = v; $('loginBtn').disabled = true; loadInit(true); }
@@ -2916,11 +2920,10 @@
         return;
       }
       $('holidaysTable').innerHTML = `<div class="table-wrap"><table>
-        <thead><tr><th>วันที่</th><th>รหัสวันที่</th><th>ชื่อวันหยุด</th><th style="text-align:right;">จัดการ</th></tr></thead>
+        <thead><tr><th>วันที่</th><th>ชื่อวันหยุด</th><th style="text-align:right;">จัดการ</th></tr></thead>
         <tbody>${list.map(h => `
           <tr>
             <td><b>${esc(thaiFullDate(h.holiday_date))}</b></td>
-            <td class="mono">${esc(h.holiday_date)}</td>
             <td>${esc(h.holiday_name)}</td>
             <td style="text-align:right; white-space:nowrap;">
               <button class="btn btn-soft-blue btn-sm" onclick="openEditHolidayModal('${esc(h.holiday_date)}','${esc(h.holiday_name)}')">✏️ แก้ไข</button>
