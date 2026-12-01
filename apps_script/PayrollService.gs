@@ -1586,7 +1586,7 @@ const ACCOUNTING_ROWS_DEF = [
 ];
 
 function ensureAccountingMonthlySheet() {
-  const db = getDb();
+  const db = repoGetMainDb();
   let sh = db.getSheetByName(SHEETS.ACCOUNTING_MONTHLY);
   if (!sh) {
     sh = db.insertSheet(SHEETS.ACCOUNTING_MONTHLY);
