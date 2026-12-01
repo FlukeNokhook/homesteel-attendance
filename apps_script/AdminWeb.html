@@ -4093,6 +4093,32 @@
         loadInit();
       } catch (err) { toast(err.message, 'error'); }
     }
+
+    // รีเฟรชหน้า Dashboard อัตโนมัติแบบเงียบๆ (ทุก 60 วินาที และตอนสลับหน้าจอกลับมา)
+    // จะไม่รบกวนตอนเปิดหน้าต่างแก้ไข หรือกำลังพิมพ์ข้อมูลในหน้าตั้งค่า/นำเข้า/เงินเดือน
+    let _lastAutoRefreshAt = Date.now();
+    let _autoRefreshing = false;
+    async function silentAutoRefresh() {
+      if (_autoRefreshing || !SECRET || document.hidden) return;
+      if ($('appView').classList.contains('hidden')) return;
+      if ($('modalRoot') && $('modalRoot').innerHTML.trim()) return;
+      const safeTabs = ['overview', 'pending', 'matrix', 'person'];
+      if (safeTabs.indexOf(STATE.currentTab || 'overview') === -1) return;
+      _autoRefreshing = true;
+      _lastAutoRefreshAt = Date.now();
+      try {
+        await loadInit(false);
+      } catch (_) {
+      } finally {
+        _autoRefreshing = false;
+      }
+    }
+    setInterval(silentAutoRefresh, 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && (Date.now() - _lastAutoRefreshAt) > 15000) {
+        silentAutoRefresh();
+      }
+    });
   </script>
 </body>
 </html>

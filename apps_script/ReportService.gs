@@ -906,6 +906,9 @@ function getMonthlyMatrix(yearMonth) {
         type = 'holiday'; text = 'นักขัตฯ';
       } else if (dh.isSunday && (!r || !r.first_in)) {
         type = 'sunday'; text = 'หยุด';
+      } else if (leaveTag && (!r || r.status === 'UPCOMING' || (isFuture && !r.first_in && !r.last_out))) {
+        type = isTrainingOnly ? 'training' : 'leave';
+        text = leaveTag;
       } else if (!r || r.status === 'UPCOMING' || (isFuture && !r.first_in && !r.last_out && !leaveTag)) {
         type = 'upcoming'; text = '-';
       } else {
