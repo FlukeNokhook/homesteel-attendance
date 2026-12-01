@@ -1171,7 +1171,17 @@
       badges.push(`<span class="pill pill-green" style="font-size:12.5px;">⏱️ ทำงาน ${hm(c.work_minutes)} ชม.</span>`);
       if (c.late_min > 0) badges.push(`<span class="pill pill-red" style="font-size:12.5px;">⏰ สาย ${c.late_min} น.</span>`);
       if (c.absent_min > 0) badges.push(`<span class="pill pill-red" style="font-size:12.5px;">🚫 ขาด ${(c.absent_min / 60).toFixed(1).replace('.0', '')} ชม.</span>`);
-      if (c.leave_hours > 0) badges.push(`<span class="pill pill-blue" style="font-size:12.5px;">📝 ลา ${c.leave_hours} ชม.</span>`);
+      const activeDayLeaves = (c.leaves || []).filter(l => !['REJECTED', 'CANCELLED', 'ACKNOWLEDGED_UNPAID'].includes(String(l.status || '').toUpperCase()));
+      if (activeDayLeaves.length) {
+        activeDayLeaves.forEach(l => {
+          const lHrs = l.duration_mode === 'HOURS' ? Number(l.hours || 0) : 8;
+          const ico = l.leave_type === 'ลาอบรม' ? '🎓' : l.leave_type === 'ลาพักร้อน' ? '🌴' : l.leave_type === 'ลาป่วย' ? '🤒' : '💼';
+          badges.push(`<span class="pill pill-blue" style="font-size:12.5px;">${ico} ${esc(l.leave_type)} ${lHrs} ชม.</span>`);
+        });
+      } else if (c.leave_hours > 0) {
+        const ltLabel = c.leave_type || 'ลา';
+        badges.push(`<span class="pill pill-blue" style="font-size:12.5px;">📝 ${esc(ltLabel)} ${c.leave_hours} ชม.</span>`);
+      }
       if (c.ot_paid_hours > 0) badges.push(`<span class="pill pill-green" style="font-size:12.5px;">💪 OT จ่าย ${c.ot_paid_hours} ชม.</span>`);
       const kpiHtml = `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:10px;">
         <div style="font-size:14px;">🕒 เวลาเข้า–ออก: <b class="mono" style="font-size:15px;">${esc(c.first_in || '-')} – ${esc(c.last_out || '-')}</b></div>
@@ -1192,17 +1202,15 @@
       if (hasDiffFromRaw) {
         const inChanged = (c.first_in || '') !== (c.raw_in || '');
         const outChanged = (c.last_out || '') !== (c.raw_out || '');
-        const corrRows = corrs.length ? `<details style="margin-top:8px; padding-top:6px; border-top:1px dashed #d8b4fe; font-size:12px; color:#475569;">
-          <summary style="cursor:pointer; font-weight:600; color:#6d28d9; user-select:none;">🕒 ดูประวัติการแก้เวลา (${corrs.length} ครั้ง)</summary>
-          <div style="margin-top:6px; display:grid; gap:3px;">
-            ${corrs.map(h => {
-              const tsStr = h.timestamp ? (shortDate(h.timestamp.slice(0, 10)) + ' ' + h.timestamp.slice(11, 16)) : '-';
-              const befStr = `${h.before_in || 'ว่าง'}–${h.before_out || 'ว่าง'}`;
-              const aftStr = `${h.after_in || 'ว่าง'}–${h.after_out || 'ว่าง'}`;
-              return `<div>• <span class="mono">${esc(tsStr)}</span> • <span class="mono">${esc(befStr)}</span> → <b class="mono" style="color:#6d28d9;">${esc(aftStr)}</b>${h.reason ? ` (${esc(h.reason)})` : ''}</div>`;
-            }).join('')}
-          </div>
-        </details>` : '';
+        const corrRows = corrs.length ? `<div style="margin-top:8px; padding-top:8px; border-top:1px dashed #d8b4fe; font-size:12px; color:#475569; display:grid; gap:3px;">
+          <div style="font-weight:700; color:#6d28d9;">🕒 ประวัติการแก้เวลา (${corrs.length} ครั้ง):</div>
+          ${corrs.map(h => {
+            const tsStr = h.timestamp ? (shortDate(h.timestamp.slice(0, 10)) + ' ' + h.timestamp.slice(11, 16)) : '-';
+            const befStr = `${h.before_in || 'ว่าง'}–${h.before_out || 'ว่าง'}`;
+            const aftStr = `${h.after_in || 'ว่าง'}–${h.after_out || 'ว่าง'}`;
+            return `<div>• <span class="mono">${esc(tsStr)}</span> • <span class="mono">${esc(befStr)}</span> → <b class="mono" style="color:#6d28d9;">${esc(aftStr)}</b>${h.reason ? ` (${esc(h.reason)})` : ''}</div>`;
+          }).join('')}
+        </div>` : '';
         compareHtml = `<div style="background:#faf5ff; border:1px solid #d8b4fe; border-radius:10px; padding:10px 12px; margin-bottom:10px;">
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:12.5px;">
             <div style="background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;">
