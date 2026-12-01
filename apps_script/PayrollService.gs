@@ -1268,7 +1268,8 @@ function listAllEmployeesAdmin() {
     supervisor_id: String(e.supervisor_id || ''),
     status: String(e.status || 'ACTIVE'),
     hire_date: repoNormalizeDate(e.hire_date || ''),
-    vacation_quota: e.vacation_quota !== '' ? String(e.vacation_quota) : '6',
+    vacation_quota: (e.vacation_quota !== undefined && String(e.vacation_quota).trim().toUpperCase() !== 'AUTO') ? String(e.vacation_quota).trim() : '',
+    vacation_auto: calcAutoVacationQuota(e.hire_date, todayStr()),
     national_id: String(e.national_id || ''),
     email: String(e.email || ''),
     phone: String(e.phone || ''),
@@ -1322,7 +1323,7 @@ function saveEmployeeAdmin(payload, actor) {
     supervisor_id: String(payload.supervisor_id || '').trim(),
     status: String(payload.status || 'ACTIVE').trim().toUpperCase(),
     hire_date: repoNormalizeDate(payload.hire_date || ''),
-    vacation_quota: String(payload.vacation_quota !== undefined && payload.vacation_quota !== '' ? payload.vacation_quota : '6').trim(),
+    vacation_quota: (payload.vacation_quota !== undefined && String(payload.vacation_quota).trim() !== '') ? String(payload.vacation_quota).trim() : '',
     national_id: String(payload.national_id || '').trim(),
     email: String(payload.email || '').trim(),
     phone: String(payload.phone || '').trim(),
@@ -1375,6 +1376,27 @@ function saveEmployeeAdmin(payload, actor) {
   }
 
   return { ok: true, employees: listAllEmployeesAdmin() };
+}
+
+/**
+ * ล้างค่า vacation_quota ที่เคยกรอกตายตัว เพื่อให้พนักงานทุกคนคำนวณโควตาพักร้อนอัตโนมัติจากวันเริ่มงาน (hire_date)
+ */
+function resetAllVacationQuotasToAuto(actor) {
+  ensureEmployeeProfileColumns();
+  const { sheet, headers, rows } = repoReadAll(SHEETS.EMPLOYEES);
+  const colIdx = headers.indexOf('vacation_quota');
+  if (colIdx === -1) throw new Error('ไม่พบคอลัมน์ vacation_quota ในชีต Employees ครับ');
+  let cleared = 0;
+  rows.forEach(r => {
+    if (String(r.vacation_quota || '').trim() !== '') {
+      sheet.getRange(r._rowIndex, colIdx + 1).setValue('');
+      cleared++;
+    }
+  });
+  repoClearCache();
+  repoAppendAuditLog(actor || 'admin', 'RESET_VACATION_AUTO', SHEETS.EMPLOYEES, 'ALL',
+    null, { clearedCount: cleared }, 'เปลี่ยนโควตาพักร้อนพนักงานทุกคนเป็นสูตรคำนวณอัตโนมัติตามอายุงาน');
+  return { ok: true, cleared: cleared, employees: listAllEmployeesAdmin() };
 }
 
 /* ================= Payroll Automations: Diligence Streak, Forbid Absent 3x, Uniform, Accounting Summary ================= */

@@ -814,6 +814,7 @@
                 <div class="card-sub">คลิกชื่อพนักงานฝั่งซ้ายเพื่อดูและแก้ไขข้อมูลได้ทันทีฝั่งขวา (ข้อมูลส่วนตัวเก็บเฉพาะผู้ดูแลระบบ)</div>
               </div>
               <div class="pay-toolbar-group">
+                <button class="btn btn-soft-blue btn-sm" onclick="resetAllVacToAuto()" title="ล้างตัวเลขที่กรอกค้างไว้เพื่อให้พนักงานทุกคนคำนวณวันลาพักร้อนอัตโนมัติจากวันเริ่มงาน">🌴 ใช้สูตรพักร้อนอัตโนมัติทุกคน</button>
                 <button class="btn btn-ghost btn-sm" onclick="loadEmpDirectory()">🔄 รีเฟรช</button>
                 <button class="btn btn-primary btn-sm" onclick="startAddNewEmployee()">➕ เพิ่มพนักงานใหม่</button>
               </div>
@@ -3950,7 +3951,7 @@
           <div class="pay-item-breakdown">
             <div class="pay-item-b-row"><span>${esc(e.code || 'ID #' + e.employee_id)}</span><span>${esc(e.department || '-')}</span></div>
             <div class="pay-item-b-row">
-              <span>นิ้ว #${esc(e.fingerprint_id || '-')} • พักร้อน ${esc(e.vacation_quota || '6')} วัน</span>
+              <span>นิ้ว #${esc(e.fingerprint_id || '-')} • พักร้อน ${esc(e.vacation_quota !== '' ? e.vacation_quota : (e.vacation_auto !== null && e.vacation_auto !== undefined ? e.vacation_auto : 6))} วัน${e.vacation_quota === '' ? ' (อัตโนมัติ)' : ' (กำหนดเอง)'}</span>
               ${e.pvd_join_date ? '<span class="b-plus">PVD</span>' : '<span></span>'}
             </div>
           </div>
@@ -4014,8 +4015,12 @@
               <div><label class="card-sub">แผนก</label><input id="efDept" class="input" value="${esc(e.department)}" placeholder="พนักงานขาย / ผลิตและจัดส่ง" /></div>
               <div><label class="card-sub">ตำแหน่ง</label><input id="efPos" class="input" value="${esc(e.position)}" /></div>
               <div><label class="card-sub">รหัสสแกนนิ้ว</label><input id="efFp" class="input" value="${esc(e.fingerprint_id)}" /></div>
-              <div><label class="card-sub">วันเริ่มงาน</label><div class="date-fmt-box"><span id="efHireDisp" class="date-fmt-text ${e.hire_date ? '' : 'is-empty'}">${e.hire_date ? esc(fmtDashDate(e.hire_date)) : 'เลือกวันที่...'}</span><span class="date-fmt-ico">📅</span><input id="efHire" type="date" class="date-fmt-native" value="${esc(e.hire_date)}" onchange="$('efHireDisp').textContent=this.value?fmtDashDate(this.value):'เลือกวันที่...';$('efHireDisp').classList.toggle('is-empty',!this.value)" /></div></div>
-              <div><label class="card-sub">โควตาพักร้อน (วัน/ปี)</label><input id="efVac" type="number" min="0" max="30" class="input" value="${esc(e.vacation_quota || '6')}" /></div>
+              <div><label class="card-sub">วันเริ่มงาน</label><div class="date-fmt-box"><span id="efHireDisp" class="date-fmt-text ${e.hire_date ? '' : 'is-empty'}">${e.hire_date ? esc(fmtDashDate(e.hire_date)) : 'เลือกวันที่...'}</span><span class="date-fmt-ico">📅</span><input id="efHire" type="date" class="date-fmt-native" value="${esc(e.hire_date)}" onchange="$('efHireDisp').textContent=this.value?fmtDashDate(this.value):'เลือกวันที่...';$('efHireDisp').classList.toggle('is-empty',!this.value);updateEmpVacHint()" /></div></div>
+              <div>
+                <label class="card-sub">โควตาพักร้อน (เว้นว่าง = อัตโนมัติ)</label>
+                <input id="efVac" type="number" min="0" max="30" class="input" value="${esc(e.vacation_quota || '')}" placeholder="อัตโนมัติ (${e.vacation_auto !== null && e.vacation_auto !== undefined ? e.vacation_auto : 6} วัน)" />
+                <div id="efVacHint" style="font-size:11.5px; color:#15803d; margin-top:3px;">${e.hire_date ? `🌴 สูตรอัตโนมัติปีนี้: <b>${e.vacation_auto !== null && e.vacation_auto !== undefined ? e.vacation_auto : '-'} วัน</b> (เว้นช่องนี้ว่างเพื่อใช้สูตร)` : 'ระบุวันเริ่มงานเพื่อคำนวณอัตโนมัติ'}</div>
+              </div>
               <div><label class="card-sub">สิทธิ์ในระบบ</label><select id="efRole" class="select"><option value="employee" ${e.role==='employee'?'selected':''}>employee</option><option value="supervisor" ${e.role==='supervisor'?'selected':''}>supervisor</option><option value="admin" ${e.role==='admin'?'selected':''}>admin</option></select></div>
               <div><label class="card-sub">สถานะ</label><select id="efStatus" class="select"><option value="ACTIVE" ${String(e.status).toUpperCase()==='ACTIVE'?'selected':''}>ACTIVE</option><option value="INACTIVE" ${String(e.status).toUpperCase()==='INACTIVE'?'selected':''}>INACTIVE</option></select></div>
               <div><label class="card-sub">Employee ID ${isEdit ? '' : '(ว่าง = อัตโนมัติ)'}</label><input id="efId" class="input" value="${esc(e.employee_id)}" ${isEdit ? 'disabled' : ''} /></div>
@@ -4045,6 +4050,47 @@
           <button class="btn btn-primary" onclick="saveEmpInline(false)">💾 บันทึกข้อมูล</button>
           ${isEdit && curIdx >= 0 && curIdx < list.length - 1 ? '<button class="btn btn-success" onclick="saveEmpInline(true)">💾 บันทึก & คนถัดไป ›</button>' : ''}
         </div>`;
+    }
+
+    function calcClientAutoVac(hireDateStr) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(hireDateStr || ''))) return null;
+      const now = new Date();
+      const ref = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const hy = Number(hireDateStr.slice(0, 4)), ry = Number(ref.slice(0, 4));
+      const mmdd = hireDateStr.slice(4) === '-02-29' ? '-02-28' : hireDateStr.slice(4);
+      const firstAnniv = `${hy + 1}${mmdd}`;
+      if (ref < firstAnniv) return 0;
+      if (ry === hy + 1) {
+        const sMs = new Date(firstAnniv + 'T00:00:00+07:00').getTime();
+        const yMs = new Date(`${ry}-01-01T00:00:00+07:00`).getTime();
+        const nyMs = new Date(`${ry + 1}-01-01T00:00:00+07:00`).getTime();
+        return Math.min(6, Math.max(0, Math.floor(3 * ((nyMs - sMs) / (nyMs - yMs)))));
+      }
+      return Math.min(6, Math.max(0, 3 + (ry - (hy + 1))));
+    }
+
+    function updateEmpVacHint() {
+      const hd = $('efHire') ? $('efHire').value : '';
+      const v = calcClientAutoVac(hd);
+      const hint = $('efVacHint');
+      const inp = $('efVac');
+      if (hint) hint.innerHTML = v !== null ? `🌴 สูตรอัตโนมัติปีนี้: <b>${v} วัน</b> (เว้นช่องนี้ว่างเพื่อใช้สูตร)` : 'ระบุวันเริ่มงานเพื่อคำนวณอัตโนมัติ';
+      if (inp && v !== null) inp.placeholder = `อัตโนมัติ (${v} วัน)`;
+    }
+
+    async function resetAllVacToAuto() {
+      const ok = await modal({
+        title: 'ใช้สูตรคำนวณวันลาพักร้อนอัตโนมัติทุกคน?',
+        body: 'ระบบจะล้างตัวเลขโควตาพักร้อนที่เคยกรอกค้างไว้ แล้วคำนวณจากวันเริ่มงาน (hire_date) ให้อัตโนมัติทุกคน (ครบ 1 ปีเริ่ม 3 วันเทียบสัดส่วนปีที่เหลือ ปัดลง, ปีถัดไป +1 วัน สูงสุด 6 วัน)\nหมายเหตุ: สามารถกลับมากรอกกำหนดเองเฉพาะรายคนทีหลังได้เสมอ',
+        confirmText: '🌴 เปลี่ยนเป็นอัตโนมัติทุกคน'
+      });
+      if (!ok) return;
+      try {
+        const res = await call('adminResetVacationQuotasToAuto');
+        EMP_DIR_CACHE = res.employees || [];
+        renderEmpDirectory();
+        toast(`เปลี่ยนเป็นสูตรพักร้อนอัตโนมัติเรียบร้อย (${res.cleared} คน)`, 'success');
+      } catch (err) { toast(err.message, 'error'); }
     }
 
     async function saveEmpInline(goNext) {

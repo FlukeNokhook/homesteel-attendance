@@ -122,6 +122,38 @@ function getMedCertDeadline(dateStr) {
 }
 
 /**
+ * คำนวณสิทธิ์วันลาพักร้อนอัตโนมัติตามอายุงาน (จาก hire_date):
+ * - ยังไม่ครบ 1 ปีเต็ม -> 0 วัน
+ * - ปีแรกที่ครบ 1 ปี: คิดตามสัดส่วนช่วงเวลาที่เหลือของปีนั้นจากฐาน 3 วัน (ปัดลงไม่มีทศนิยม เช่น เข้า 1 ก.ค. 2025 -> 1 ก.ค. 2026 ได้ floor(3 * 6/12) = 1 วัน)
+ * - ปีปฏิทินถัดๆ ไป: เริ่ม 3+1 = 4 วัน, ปีถัดไป 5 วัน, สูงสุดไม่เกิน 6 วัน/ปี
+ */
+function calcAutoVacationQuota(hireDateStr, refDateStr) {
+  const hd = repoNormalizeDate(hireDateStr || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(hd)) return null;
+  const ref = repoNormalizeDate(refDateStr || '') || todayStr();
+  const hireYear = parseInt(hd.slice(0, 4), 10);
+  const refYear = parseInt(ref.slice(0, 4), 10);
+
+  // วันครบรอบ 1 ปี (จัดการ 29 ก.พ. -> 28 ก.พ. ด้วย)
+  const mmdd = hd.slice(4) === '-02-29' ? '-02-28' : hd.slice(4);
+  const firstAnniv = (hireYear + 1) + mmdd;
+
+  if (ref < firstAnniv) return 0;
+
+  if (refYear === hireYear + 1) {
+    const startMs = new Date(firstAnniv + 'T00:00:00+07:00').getTime();
+    const yearStartMs = new Date(refYear + '-01-01T00:00:00+07:00').getTime();
+    const nextYearStartMs = new Date((refYear + 1) + '-01-01T00:00:00+07:00').getTime();
+    const daysInYear = (nextYearStartMs - yearStartMs) / 86400000;
+    const daysRemain = (nextYearStartMs - startMs) / 86400000;
+    return Math.min(6, Math.max(0, Math.floor(3 * (daysRemain / daysInYear))));
+  }
+
+  const extraYears = refYear - (hireYear + 1);
+  return Math.min(6, Math.max(0, 3 + extraYears));
+}
+
+/**
  * คำนวณสิทธิ์วันลาและประวัติการป่วยของเดือนนี้ + สิทธิ์ลาพักร้อนรายบุคคล
  */
 function getLeaveQuotas(employeeId, refDateStr, preloadedRows) {
@@ -132,8 +164,10 @@ function getLeaveQuotas(employeeId, refDateStr, preloadedRows) {
   const emp = repoFindEmployeeById(employeeId);
   const personalLimit = repoGetSettingNum('PERSONAL_LEAVE_LIMIT_DAYS', 3);
   const defaultVacLimit = repoGetSettingNum('VACATION_LEAVE_LIMIT_DAYS', 6);
-  const empVac = emp && emp.vacation_quota !== undefined && emp.vacation_quota !== '' ? Number(emp.vacation_quota) : NaN;
-  const vacationLimit = !isNaN(empVac) ? empVac : defaultVacLimit;
+  const autoVac = calcAutoVacationQuota(emp && emp.hire_date, ref);
+  const rawVac = emp && emp.vacation_quota !== undefined ? String(emp.vacation_quota).trim() : '';
+  const hasManualVac = rawVac !== '' && rawVac.toUpperCase() !== 'AUTO' && !isNaN(Number(rawVac));
+  const vacationLimit = hasManualVac ? Number(rawVac) : (autoVac !== null ? autoVac : defaultVacLimit);
   const sickLimit = repoGetSettingNum('SICK_LEAVE_LIMIT_DAYS', 30);
   const sickNoCertMonthlyLimit = repoGetSettingNum('SICK_NO_CERT_MONTHLY_DAYS', 1);
 

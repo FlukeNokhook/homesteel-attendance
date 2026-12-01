@@ -381,6 +381,11 @@ function adminSaveEmployee(adminSecret, payload) {
   return withScriptLock(() => saveEmployeeAdmin(payload, 'ADMIN'));
 }
 
+function adminResetVacationQuotasToAuto(adminSecret) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => resetAllVacationQuotasToAuto('ADMIN'));
+}
+
 function adminSyncAccountingSummary(adminSecret, yearMonth) {
   verifyAdminSecret(adminSecret);
   return withScriptLock(() => updateMonthlyAccountingSummary(yearMonth, 'ADMIN'));
