@@ -1542,7 +1542,7 @@ function applyUniformDepositsOnLock(yearMonth, actor) {
  */
 const ACCOUNTING_HEADERS = [
   'year_month',
-  'sal_exec', 'sal_prod', 'sal_office', 'sal_intern_prod', 'sal_intern_office',
+  'sal_exec_kk', 'sal_exec_ccs', 'sal_prod', 'sal_office', 'sal_intern_prod', 'sal_intern_office',
   'ot_prod', 'ot_office', 'ot_intern_prod', 'ot_intern_office',
   'comm_prod', 'comm_office', 'comm_intern_prod', 'comm_intern_office',
   'other_exec', 'other_prod', 'other_office', 'other_intern_prod',
@@ -1554,7 +1554,8 @@ const ACCOUNTING_HEADERS = [
 ];
 
 const ACCOUNTING_ROWS_DEF = [
-  { key: 'sal_exec', label: 'เงินเดือน-ทีมบริหาร', kind: 'income' },
+  { key: 'sal_exec_kk', label: 'เงินเดือนบริหาร KK', kind: 'income' },
+  { key: 'sal_exec_ccs', label: 'เงินเดือนบริหาร CCS', kind: 'income' },
   { key: 'sal_prod', label: 'เงินเดือน-ทีมผลิต', kind: 'income' },
   { key: 'sal_office', label: 'เงินเดือน-ออฟฟิศ', kind: 'income' },
   { key: 'sal_intern_prod', label: 'เงินเดือนฝึกงาน-ทีมผลิต', kind: 'income' },
@@ -1593,6 +1594,20 @@ function ensureAccountingMonthlySheet() {
     sh.getRange(1, 1, 1, ACCOUNTING_HEADERS.length).setValues([ACCOUNTING_HEADERS])
       .setFontWeight('bold').setBackground('#1e3a8a').setFontColor('#ffffff');
     sh.setFrozenRows(1);
+    return sh;
+  }
+  // อัปเกรดคอลัมน์อัตโนมัติ (เช่น เปลี่ยน sal_exec -> sal_exec_kk + เพิ่ม sal_exec_ccs)
+  const lastCol = Math.max(1, sh.getLastColumn());
+  const headers = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
+  const oldExecIdx = headers.indexOf('sal_exec');
+  if (oldExecIdx !== -1 && headers.indexOf('sal_exec_kk') === -1) {
+    sh.getRange(1, oldExecIdx + 1).setValue('sal_exec_kk');
+    headers[oldExecIdx] = 'sal_exec_kk';
+  }
+  const missing = ACCOUNTING_HEADERS.filter(h => headers.indexOf(h) === -1);
+  if (missing.length) {
+    sh.getRange(1, headers.length + 1, 1, missing.length).setValues([missing])
+      .setFontWeight('bold').setBackground('#1e3a8a').setFontColor('#ffffff');
   }
   return sh;
 }
@@ -1603,7 +1618,8 @@ function saveAccountingMonthlyRow(yearMonth, accObj, source, actor) {
   const hit = rows.find(r => String(r.year_month || '').trim() === yearMonth);
   const rec = {
     year_month: yearMonth,
-    sal_exec: round2(accObj.sal_exec || 0),
+    sal_exec_kk: round2(accObj.sal_exec_kk || 0),
+    sal_exec_ccs: round2(accObj.sal_exec_ccs || 0),
     sal_prod: round2(accObj.sal_prod || 0),
     sal_office: round2(accObj.sal_office || 0),
     sal_intern_prod: round2(accObj.sal_intern_prod || 0),
@@ -1660,7 +1676,7 @@ function updateMonthlyAccountingSummary(yearMonth, actor) {
 
   const refDate = new Date(yr, mo, 0);
   const acc = {
-    sal_exec: 0, sal_prod: 0, sal_office: 0, sal_intern_prod: 0, sal_intern_office: 0,
+    sal_exec_kk: 0, sal_exec_ccs: 0, sal_prod: 0, sal_office: 0, sal_intern_prod: 0, sal_intern_office: 0,
     ot_prod: 0, ot_office: 0, ot_intern_prod: 0, ot_intern_office: 0,
     comm_prod: 0, comm_office: 0, comm_intern_prod: 0, comm_intern_office: 0,
     other_exec: 0, other_prod: 0, other_office: 0, other_intern_prod: 0,
@@ -1675,6 +1691,7 @@ function updateMonthlyAccountingSummary(yearMonth, actor) {
     const meta = empMetaByCode[normEmpCode(e.code)] || {};
     const dept = String(meta.department || e.position || '');
     const isExec = dept.indexOf('Executive') !== -1 || dept.indexOf('บริหาร') !== -1;
+    const isCcs = dept.toUpperCase().indexOf('CCS') !== -1 || String(e.position || '').toUpperCase().indexOf('CCS') !== -1;
     const isOffice = !isExec && (dept.indexOf('บัญชี') !== -1 || dept.indexOf('ขาย') !== -1 || dept.indexOf('IT') !== -1 || dept.indexOf('ออฟฟิศ') !== -1);
 
     let isIntern = false;
@@ -1692,7 +1709,8 @@ function updateMonthlyAccountingSummary(yearMonth, actor) {
     const otherInc = (Number(e.position_allowance) || 0) + (Number(e.phone_allowance) || 0);
 
     if (isExec) {
-      acc.sal_exec += baseSal;
+      if (isCcs) acc.sal_exec_ccs += baseSal;
+      else acc.sal_exec_kk += baseSal;
       acc.other_exec += otherInc;
     } else if (isOffice) {
       if (isIntern) {
@@ -1743,7 +1761,7 @@ function updateMonthlyAccountingSummary(yearMonth, actor) {
   });
 
   acc.total_income = round2(
-    acc.sal_exec + acc.sal_prod + acc.sal_office + acc.sal_intern_prod + acc.sal_intern_office +
+    acc.sal_exec_kk + acc.sal_exec_ccs + acc.sal_prod + acc.sal_office + acc.sal_intern_prod + acc.sal_intern_office +
     acc.ot_prod + acc.ot_office + acc.ot_intern_prod + acc.ot_intern_office +
     acc.comm_prod + acc.comm_office + acc.comm_intern_prod + acc.comm_intern_office +
     acc.other_exec + acc.other_prod + acc.other_office + acc.other_intern_prod + acc.rounding_diff
@@ -1764,7 +1782,8 @@ function updateMonthlyAccountingSummary(yearMonth, actor) {
       const lastRow = Math.min(sumSheet.getLastRow(), 35);
       const labels = sumSheet.getRange(1, 1, lastRow, 1).getValues();
       const legacyRules = [
-        ['เงินเดือนบริหาร', acc.sal_exec],
+        ['เงินเดือนบริหาร KK', acc.sal_exec_kk],
+        ['เงินเดือนบริหาร CCS', acc.sal_exec_ccs],
         ['เงินเดือน-ทีมผลิต', acc.sal_prod],
         ['เงินเดือนออฟฟิศ', acc.sal_office],
         ['เงินเดือนฝึกงาน-ทีมผลิต', acc.sal_intern_prod],
@@ -1830,7 +1849,9 @@ function importLegacyAccountingSummary(year, actor) {
   const lastRow = Math.min(sumSheet.getLastRow(), 45);
   const grid = sumSheet.getRange(1, 1, lastRow, 13).getValues();
   const matchRules = [
-    ['เงินเดือนบริหาร', 'sal_exec'],
+    ['เงินเดือนบริหาร KK', 'sal_exec_kk'],
+    ['เงินเดือนบริหาร CCS', 'sal_exec_ccs'],
+    ['เงินเดือนบริหาร', 'sal_exec_kk'],
     ['เงินเดือน-ทีมผลิต', 'sal_prod'],
     ['เงินเดือนออฟฟิศ', 'sal_office'],
     ['เงินเดือนฝึกงาน-ทีมผลิต', 'sal_intern_prod'],
@@ -1881,7 +1902,7 @@ function importLegacyAccountingSummary(year, actor) {
     }
     if (!hasData) continue;
 
-    const incKeys = ['sal_exec', 'sal_prod', 'sal_office', 'sal_intern_prod', 'sal_intern_office', 'ot_prod', 'ot_office', 'ot_intern_prod', 'ot_intern_office', 'comm_prod', 'comm_office', 'comm_intern_prod', 'comm_intern_office', 'other_exec', 'other_prod', 'other_office', 'other_intern_prod', 'rounding_diff'];
+    const incKeys = ['sal_exec_kk', 'sal_exec_ccs', 'sal_prod', 'sal_office', 'sal_intern_prod', 'sal_intern_office', 'ot_prod', 'ot_office', 'ot_intern_prod', 'ot_intern_office', 'comm_prod', 'comm_office', 'comm_intern_prod', 'comm_intern_office', 'other_exec', 'other_prod', 'other_office', 'other_intern_prod', 'rounding_diff'];
     const dedKeys = ['uniform_deposit', 'sso', 'pvd', 'tax', 'deduct_att', 'deduct_damage', 'deduct_goods'];
     acc.total_income = round2(incKeys.reduce((s, k) => s + (Number(acc[k]) || 0), 0));
     acc.total_deduct = round2(dedKeys.reduce((s, k) => s + (-Math.abs(Number(acc[k]) || 0)), 0));
