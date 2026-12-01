@@ -1118,8 +1118,13 @@ function setPeriodStatus(yearMonth, newStatus, actor, reason) {
   repoUpdateRow(SHEETS.PAYROLL_PERIOD, period._rowIndex, updates);
   repoAppendAuditLog(actor || 'admin', 'CHANGE_PERIOD_STATUS', SHEETS.PAYROLL_PERIOD, yearMonth,
     { status: period.status }, updates, reason || ('เปลี่ยนสถานะงวดเป็น ' + st));
-  if (st === 'locked' && typeof applyUniformDepositsOnLock === 'function') {
-    applyUniformDepositsOnLock(yearMonth, actor);
+  if (st === 'locked') {
+    if (typeof applyUniformDepositsOnLock === 'function') {
+      applyUniformDepositsOnLock(yearMonth, actor);
+    }
+    if (typeof updateMonthlyAccountingSummary === 'function') {
+      try { updateMonthlyAccountingSummary(yearMonth, actor); } catch (e) { Logger.log('auto accounting on lock skip: ' + e.message); }
+    }
   }
   return Object.assign({}, period, updates);
 }

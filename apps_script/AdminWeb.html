@@ -791,14 +791,17 @@
         <div class="card">
           <div class="pay-toolbar">
             <div class="pay-toolbar-group">
-              <button class="btn btn-primary btn-sm" onclick="syncAccountingFromTab()" title="ดึงยอดเงินเดือนสุทธิ/รายการรับ-หักของเดือนที่เลือก บันทึกลงชีตสรุปบัญชีเงินเดือน">📊 อัปเดตยอดเดือนนี้ลงสรุปบัญชี</button>
+              <button class="btn btn-primary btn-sm" onclick="syncAccountingFromTab()" title="คำนวณสรุปบัญชีของเดือนที่เลือกจากข้อมูลเงินเดือน (Calculation) แล้วบันทึกลงฐานข้อมูลอัตโนมัติ">📊 คำนวณ & บันทึกยอดเดือนนี้</button>
+              <button class="btn btn-ghost btn-sm" onclick="importLegacyAccounting()" title="ดึงยอดเดือนเก่า (เช่น ม.ค.–ส.ค.) ที่เคยทำไว้ในไฟล์เงินเดือนเดิมมาเก็บในระบบ (ทำครั้งเดียว)">📥 นำเข้ายอดเก่าจาก Sheet</button>
               <button class="btn btn-ghost btn-sm" onclick="loadAccountingSummary()">🔄 รีเฟรช</button>
-              <a id="openAccSheetLink" href="#" target="_blank" class="btn btn-ghost btn-sm hidden">📄 เปิด Sheet</a>
             </div>
             <div class="pay-toolbar-group">
               <button class="btn btn-soft-blue btn-sm" onclick="printAccountingSummary()">🖨️ พิมพ์ส่งบัญชี</button>
               <button class="btn btn-success btn-sm" onclick="downloadAccountingExcel()">⬇️ ส่งออก Excel</button>
             </div>
+          </div>
+          <div style="font-size:12px; color:var(--text-2); background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:7px 11px; margin-bottom:12px;">
+            ℹ️ ระบบเก็บยอดสรุปบัญชีแยกตามปี/เดือนอัตโนมัติใน <b>Factory_Payroll_DB → Accounting_Monthly</b> ทุกครั้งที่ส่งเวลาเข้าคำนวณเงินเดือนหรือปิดล็อกงวด (ไม่ต้องทำแท็บสรุปบัญชีด้วยมือใน Excel อีกต่อไป)
           </div>
           <div id="accStats" class="stats stats-row-5" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:16px;"></div>
           <div style="margin-bottom:16px;">
@@ -4228,7 +4231,7 @@
           $('accTableWrap').innerHTML = `<div class="callout warn"><span>⚠️</span><div>${esc(res.message || 'ไม่พบข้อมูลสรุปบัญชีเงินเดือน')}</div></div>`;
           return;
         }
-        if (res.sheetUrl) {
+        if (res.sheetUrl && $('openAccSheetLink')) {
           const lnk = $('openAccSheetLink');
           lnk.href = res.sheetUrl;
           lnk.classList.remove('hidden');
@@ -4237,6 +4240,21 @@
       } catch (err) {
         $('accTableWrap').innerHTML = `<div class="callout warn"><span>⚠️</span><div>${esc(err.message)}</div></div>`;
       }
+    }
+
+    async function importLegacyAccounting() {
+      const yr = Number(($('monthPicker').value || '').slice(0, 4)) || new Date().getFullYear();
+      const ok = await modal({
+        title: `นำเข้ายอดสรุปบัญชีเก่าของปี พ.ศ. ${yr + 543}?`,
+        body: 'ระบบจะดึงยอดเดือนเก่าที่เคยทำไว้ในแท็บ "สรุปบัญชีเงินเดือน" ของไฟล์เงินเดือนเดิม เข้ามาเก็บในฐานข้อมูลอัตโนมัติ (จะไม่เขียนทับเดือนที่ระบบคำนวณไว้แล้ว)',
+        confirmText: '📥 นำเข้าเลย'
+      });
+      if (!ok) return;
+      try {
+        const res = await call('adminImportLegacyAccounting', yr);
+        toast(`นำเข้าข้อมูลเก่าปี พ.ศ. ${yr + 543} สำเร็จ (${res.importedMonths} เดือน)`, 'success');
+        loadAccountingSummary();
+      } catch (err) { toast(err.message, 'error'); }
     }
 
     function selectAccMonth(monthIdx1Based) {

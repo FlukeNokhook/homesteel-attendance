@@ -1537,37 +1537,138 @@ function applyUniformDepositsOnLock(yearMonth, actor) {
 }
 
 /**
- * อัปเดตชีต "สรุปบัญชีเงินเดือน" ในไฟล์ HomesteelKK_Salary อัตโนมัติตามเดือนที่เลือก (Jan-Dec)
+ * ฐานข้อมูลสรุปบัญชีเงินเดือนอัตโนมัติ (Factory_Payroll_DB -> Accounting_Monthly)
+ * รองรับหลายปี (year_month = YYYY-MM) และไม่ต้องพึ่งพาแท็บ Manual ในไฟล์เงินเดือนเดิม
+ */
+const ACCOUNTING_HEADERS = [
+  'year_month',
+  'sal_exec', 'sal_prod', 'sal_office', 'sal_intern_prod', 'sal_intern_office',
+  'ot_prod', 'ot_office', 'ot_intern_prod', 'ot_intern_office',
+  'comm_prod', 'comm_office', 'comm_intern_prod', 'comm_intern_office',
+  'other_exec', 'other_prod', 'other_office', 'other_intern_prod',
+  'rounding_diff',
+  'uniform_deposit', 'sso', 'pvd', 'tax',
+  'deduct_att', 'deduct_damage', 'deduct_goods',
+  'total_income', 'total_deduct', 'net_pay', 'emp_count',
+  'source', 'updated_at', 'updated_by'
+];
+
+const ACCOUNTING_ROWS_DEF = [
+  { key: 'sal_exec', label: 'เงินเดือน-ทีมบริหาร', kind: 'income' },
+  { key: 'sal_prod', label: 'เงินเดือน-ทีมผลิต', kind: 'income' },
+  { key: 'sal_office', label: 'เงินเดือน-ออฟฟิศ', kind: 'income' },
+  { key: 'sal_intern_prod', label: 'เงินเดือนฝึกงาน-ทีมผลิต', kind: 'income' },
+  { key: 'sal_intern_office', label: 'เงินเดือนฝึกงาน-ออฟฟิศ', kind: 'income' },
+  { key: 'ot_prod', label: 'ค่าล่วงเวลา (OT)-ทีมผลิต', kind: 'income' },
+  { key: 'ot_office', label: 'ค่าล่วงเวลา (OT)-ออฟฟิศ', kind: 'income' },
+  { key: 'ot_intern_prod', label: 'ค่าล่วงเวลา (OT) ฝึกงาน-ทีมผลิต', kind: 'income' },
+  { key: 'ot_intern_office', label: 'ค่าล่วงเวลา (OT) ฝึกงาน-ออฟฟิศ', kind: 'income' },
+  { key: 'comm_prod', label: 'ค่าคอมฯ + เบี้ยขยัน-ทีมผลิต', kind: 'income' },
+  { key: 'comm_office', label: 'ค่าคอมฯ + เบี้ยขยัน-ออฟฟิศ', kind: 'income' },
+  { key: 'comm_intern_prod', label: 'ค่าคอมฯ + เบี้ยขยัน ฝึกงาน-ทีมผลิต', kind: 'income' },
+  { key: 'comm_intern_office', label: 'ค่าคอมฯ + เบี้ยขยัน ฝึกงาน-ออฟฟิศ', kind: 'income' },
+  { key: 'other_exec', label: 'รายได้อื่นๆ-ทีมบริหาร', kind: 'income' },
+  { key: 'other_prod', label: 'รายได้อื่นๆ-ทีมผลิต', kind: 'income' },
+  { key: 'other_office', label: 'รายได้อื่นๆ-ออฟฟิศ', kind: 'income' },
+  { key: 'other_intern_prod', label: 'รายได้อื่นๆ ฝึกงาน-ทีมผลิต', kind: 'income' },
+  { key: 'rounding_diff', label: 'ปัดเศษสตางค์', kind: 'income' },
+  { key: 'total_income', label: 'รวมรายได้ทั้งหมด', kind: 'summary' },
+  { key: 'uniform_deposit', label: 'หักมัดจำชุดยูนิฟอร์ม', kind: 'deduct' },
+  { key: 'sso', label: 'หักประกันสังคม (พนักงาน)', kind: 'deduct' },
+  { key: 'pvd', label: 'หักกองทุนสำรองเลี้ยงชีพ (PVD)', kind: 'deduct' },
+  { key: 'tax', label: 'หักภาษี ณ ที่จ่าย (ภ.ง.ด.1)', kind: 'deduct' },
+  { key: 'deduct_att', label: 'หักขาด/ลา/มาสาย/ไม่สแกนนิ้ว', kind: 'deduct' },
+  { key: 'deduct_damage', label: 'หักค่าเสียหายจากการทำงาน', kind: 'deduct' },
+  { key: 'deduct_goods', label: 'หักค่าสินค้า', kind: 'deduct' },
+  { key: 'total_deduct', label: 'รวมรายการหักทั้งหมด', kind: 'summary' },
+  { key: 'net_pay', label: 'ยอดจ่ายเงินเดือนสุทธิ', kind: 'summary' },
+  { key: 'emp_count', label: 'จำนวนพนักงาน (คน)', kind: 'count' }
+];
+
+function ensureAccountingMonthlySheet() {
+  const db = getDb();
+  let sh = db.getSheetByName(SHEETS.ACCOUNTING_MONTHLY);
+  if (!sh) {
+    sh = db.insertSheet(SHEETS.ACCOUNTING_MONTHLY);
+    sh.getRange(1, 1, 1, ACCOUNTING_HEADERS.length).setValues([ACCOUNTING_HEADERS])
+      .setFontWeight('bold').setBackground('#1e3a8a').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function saveAccountingMonthlyRow(yearMonth, accObj, source, actor) {
+  ensureAccountingMonthlySheet();
+  const { rows } = repoReadAll(SHEETS.ACCOUNTING_MONTHLY);
+  const hit = rows.find(r => String(r.year_month || '').trim() === yearMonth);
+  const rec = {
+    year_month: yearMonth,
+    sal_exec: round2(accObj.sal_exec || 0),
+    sal_prod: round2(accObj.sal_prod || 0),
+    sal_office: round2(accObj.sal_office || 0),
+    sal_intern_prod: round2(accObj.sal_intern_prod || 0),
+    sal_intern_office: round2(accObj.sal_intern_office || 0),
+    ot_prod: round2(accObj.ot_prod || 0),
+    ot_office: round2(accObj.ot_office || 0),
+    ot_intern_prod: round2(accObj.ot_intern_prod || 0),
+    ot_intern_office: round2(accObj.ot_intern_office || 0),
+    comm_prod: round2(accObj.comm_prod || 0),
+    comm_office: round2(accObj.comm_office || 0),
+    comm_intern_prod: round2(accObj.comm_intern_prod || 0),
+    comm_intern_office: round2(accObj.comm_intern_office || 0),
+    other_exec: round2(accObj.other_exec || 0),
+    other_prod: round2(accObj.other_prod || 0),
+    other_office: round2(accObj.other_office || 0),
+    other_intern_prod: round2(accObj.other_intern_prod || 0),
+    rounding_diff: round2(accObj.rounding_diff || 0),
+    uniform_deposit: round2(accObj.uniform_deposit || 0),
+    sso: round2(accObj.sso || 0),
+    pvd: round2(accObj.pvd || 0),
+    tax: round2(accObj.tax || 0),
+    deduct_att: round2(accObj.deduct_att || 0),
+    deduct_damage: round2(accObj.deduct_damage || 0),
+    deduct_goods: round2(accObj.deduct_goods || 0),
+    total_income: round2(accObj.total_income || 0),
+    total_deduct: round2(accObj.total_deduct || 0),
+    net_pay: round2(accObj.net_pay || 0),
+    emp_count: Math.round(Number(accObj.emp_count) || 0),
+    source: source || 'AUTO_CALC',
+    updated_at: nowStr(),
+    updated_by: actor || 'ADMIN'
+  };
+  if (hit) repoUpdateRow(SHEETS.ACCOUNTING_MONTHLY, hit._rowIndex, rec);
+  else repoAppendRow(SHEETS.ACCOUNTING_MONTHLY, rec);
+  return rec;
+}
+
+/**
+ * คำนวณสรุปบัญชีเงินเดือนของงวดที่เลือกจากข้อมูลเงินเดือน (Calculation) แล้วบันทึกลงฐานข้อมูล Accounting_Monthly อัตโนมัติ
  */
 function updateMonthlyAccountingSummary(yearMonth, actor) {
   const ym = String(yearMonth || '').trim();
   if (!/^\d{4}-\d{2}$/.test(ym)) throw new Error('รูปแบบเดือนไม่ถูกต้องครับ');
   const [yr, mo] = ym.split('-').map(Number);
-  const targetCol = mo + 1; // Jan=B(2), Feb=C(3), ..., Dec=M(13)
 
-  const payrollSs = getPayrollDb();
-  const sumSheet = payrollSs.getSheetByName('สรุปบัญชีเงินเดือน');
-  if (!sumSheet) return { ok: false, message: 'ไม่พบชีต "สรุปบัญชีเงินเดือน"' };
-
-  const data = getPayrollDashboardData();
+  const data = getPayrollDashboardData(ym);
   const emps = data.employees || [];
-  if (!emps.length) return { ok: false, message: 'ไม่มีข้อมูลพนักงานใน Calculation' };
+  if (!emps.length) return { ok: false, message: 'ไม่มีข้อมูลพนักงานใน Calculation ของงวดนี้ครับ' };
 
   const empMetaByCode = {};
   repoReadAll(SHEETS.EMPLOYEES).rows.forEach(e => {
     empMetaByCode[normEmpCode(e.code || e.employee_id)] = e;
   });
 
-  const refDate = new Date(yr, mo, 0); // วันสิ้นเดือนของงวด
+  const refDate = new Date(yr, mo, 0);
   const acc = {
-    salExec: 0, salProd: 0, salOffice: 0, salInternProd: 0, salInternOffice: 0,
-    otProd: 0, otOffice: 0, otInternProd: 0, otInternOffice: 0,
-    commProd: 0, commOffice: 0, commInternProd: 0, commInternOffice: 0,
-    otherExec: 0, otherProd: 0, otherOffice: 0, otherInternProd: 0,
-    roundingDiff: 0,
-    uniformDeposit: 0, sso: 0, pvd: 0,
-    deductAtt: 0, deductDamage: 0, deductGoods: 0,
-    empCount: emps.length
+    sal_exec: 0, sal_prod: 0, sal_office: 0, sal_intern_prod: 0, sal_intern_office: 0,
+    ot_prod: 0, ot_office: 0, ot_intern_prod: 0, ot_intern_office: 0,
+    comm_prod: 0, comm_office: 0, comm_intern_prod: 0, comm_intern_office: 0,
+    other_exec: 0, other_prod: 0, other_office: 0, other_intern_prod: 0,
+    rounding_diff: 0,
+    uniform_deposit: 0, sso: 0, pvd: 0, tax: 0,
+    deduct_att: 0, deduct_damage: 0, deduct_goods: 0,
+    total_income: 0, total_deduct: 0, net_pay: 0,
+    emp_count: emps.length
   };
 
   emps.forEach(e => {
@@ -1585,188 +1686,286 @@ function updateMonthlyAccountingSummary(yearMonth, actor) {
       if (mDiff <= 3) isIntern = true;
     }
 
+    const baseSal = Number(e.base_salary) || 0;
+    const otBaht = Number(e.ot_baht) || 0;
     const commDil = (Number(e.commission) || 0) + (Number(e.measurement) || 0) + (Number(e.frame_bonus) || 0) + (Number(e.diligence) || 0);
     const otherInc = (Number(e.position_allowance) || 0) + (Number(e.phone_allowance) || 0);
 
     if (isExec) {
-      acc.salExec += Number(e.base_salary) || 0;
-      acc.otherExec += otherInc;
+      acc.sal_exec += baseSal;
+      acc.other_exec += otherInc;
     } else if (isOffice) {
       if (isIntern) {
-        acc.salInternOffice += Number(e.base_salary) || 0;
-        acc.otInternOffice += Number(e.ot_baht) || 0;
-        acc.commInternOffice += commDil;
+        acc.sal_intern_office += baseSal;
+        acc.ot_intern_office += otBaht;
+        acc.comm_intern_office += commDil;
       } else {
-        acc.salOffice += Number(e.base_salary) || 0;
-        acc.otOffice += Number(e.ot_baht) || 0;
-        acc.commOffice += commDil;
-        acc.otherOffice += otherInc;
+        acc.sal_office += baseSal;
+        acc.ot_office += otBaht;
+        acc.comm_office += commDil;
+        acc.other_office += otherInc;
       }
     } else {
       if (isIntern) {
-        acc.salInternProd += Number(e.base_salary) || 0;
-        acc.otInternProd += Number(e.ot_baht) || 0;
-        acc.commInternProd += commDil;
-        acc.otherInternProd += otherInc;
+        acc.sal_intern_prod += baseSal;
+        acc.ot_intern_prod += otBaht;
+        acc.comm_intern_prod += commDil;
+        acc.other_intern_prod += otherInc;
       } else {
-        acc.salProd += Number(e.base_salary) || 0;
-        acc.otProd += Number(e.ot_baht) || 0;
-        acc.commProd += commDil;
-        acc.otherProd += otherInc;
+        acc.sal_prod += baseSal;
+        acc.ot_prod += otBaht;
+        acc.comm_prod += commDil;
+        acc.other_prod += otherInc;
       }
     }
 
-    acc.uniformDeposit += Number(e.deduct_uniform) || 0;
-    acc.sso += Number(e.sso) || 0;
-    acc.pvd += Number(e.deduct_pvd) || 0;
-    acc.deductAtt += (Number(e.deduct_absent) || 0) + (Number(e.deduct_late) || 0) + (Number(e.deduct_other) || 0) + (Number(e.deduct_forbid_absent) || 0);
-    acc.deductDamage += Number(e.deduct_damage) || 0;
-    acc.deductGoods += Number(e.deduct_goods) || 0;
+    const dUni = Math.abs(Number(e.deduct_uniform) || 0);
+    const dSso = Math.abs(Number(e.sso) || 0);
+    const dPvd = Math.abs(Number(e.deduct_pvd) || 0);
+    const dTax = Math.abs(Number(e.tax) || 0);
+    const dAtt = Math.abs(Number(e.deduct_absent) || 0) + Math.abs(Number(e.deduct_late) || 0) + Math.abs(Number(e.deduct_other) || 0) + Math.abs(Number(e.deduct_forbid_absent) || 0);
+    const dDmg = Math.abs(Number(e.deduct_damage) || 0);
+    const dGds = Math.abs(Number(e.deduct_goods) || 0);
 
-    const exactSum = (Number(e.base_salary) || 0) + (Number(e.ot_baht) || 0) + commDil + otherInc +
-      (Number(e.deduct_absent) || 0) + (Number(e.deduct_late) || 0) + (Number(e.deduct_pvd) || 0) +
-      (Number(e.deduct_uniform) || 0) + (Number(e.deduct_goods) || 0) + (Number(e.deduct_damage) || 0) +
-      (Number(e.deduct_other) || 0) + (Number(e.deduct_forbid_absent) || 0) + (Number(e.sso) || 0) + (Number(e.tax) || 0);
-    acc.roundingDiff += (Number(e.net_pay) || 0) - exactSum;
+    acc.uniform_deposit -= dUni;
+    acc.sso -= dSso;
+    acc.pvd -= dPvd;
+    acc.tax -= dTax;
+    acc.deduct_att -= dAtt;
+    acc.deduct_damage -= dDmg;
+    acc.deduct_goods -= dGds;
+
+    const empIncome = baseSal + otBaht + commDil + otherInc;
+    const empDeduct = dUni + dSso + dPvd + dTax + dAtt + dDmg + dGds;
+    const empNet = Number(e.net_pay) || 0;
+    acc.rounding_diff += (empNet - (empIncome - empDeduct));
+    acc.net_pay += empNet;
   });
 
-  const lastRow = Math.min(sumSheet.getLastRow(), 35);
-  const labels = sumSheet.getRange(1, 1, lastRow, 1).getValues();
-  const labelRules = [
-    ['เงินเดือนบริหาร', acc.salExec],
-    ['เงินเดือน-ทีมผลิต', acc.salProd],
-    ['เงินเดือนออฟฟิศ', acc.salOffice],
-    ['เงินเดือนฝึกงาน-ทีมผลิต', acc.salInternProd],
-    ['เงินเดือนฝึกงาน-ออฟฟิศ', acc.salInternOffice],
-    ['ค่าล่วงเวลา-ทีมผลิต', acc.otProd],
-    ['ค่าล่วงเวลาออฟฟิศ', acc.otOffice],
-    ['ค่าล่วงเวลาฝึกงาน-ทีมผลิต', acc.otInternProd],
-    ['ค่าล่วงเวลาฝึกงานออฟฟิศ', acc.otInternOffice],
-    ['ค่าคอมต่างๆ +เบี้ยขยัน-ทีมผลิต', acc.commProd],
-    ['ค่าคอมต่างๆ +เบี้ยขยัน-ออฟฟิศ', acc.commOffice],
-    ['ค่าคอมต่างๆ +เบี้ยขยัน ฝึกงาน-ทีมผลิต', acc.commInternProd],
-    ['ค่าคอมต่างๆ +เบี้ยขยัน ฝึกงาน-ออฟฟิศ', acc.commInternOffice],
-    ['รายได้อื่นๆ -ทีมบริหาร', acc.otherExec],
-    ['รายได้อื่นๆ -ทีมผลิต', acc.otherProd],
-    ['รายได้อื่นๆ ออฟฟิศ', acc.otherOffice],
-    ['รายได้อื่นๆ  ฝึกงาน -ทีมผลิต', acc.otherInternProd],
-    ['ปัดเศษสตางค์', acc.roundingDiff],
-    ['ค่าชุดยูนิฟอร์ม มัดจำ', acc.uniformDeposit],
-    ['ค่าประกันสังคม', acc.sso],
-    ['กองทุนสำรองเลี้ยงชีพ', acc.pvd],
-    ['หักขาดลามาสายไม่สแกนนิ้ว', acc.deductAtt],
-    ['หักค่าเสียหายจากการทำงาน', acc.deductDamage],
-    ['หักค่าสินค้า', acc.deductGoods],
-    ['จำนวนพนักงาน', acc.empCount]
-  ];
+  acc.total_income = round2(
+    acc.sal_exec + acc.sal_prod + acc.sal_office + acc.sal_intern_prod + acc.sal_intern_office +
+    acc.ot_prod + acc.ot_office + acc.ot_intern_prod + acc.ot_intern_office +
+    acc.comm_prod + acc.comm_office + acc.comm_intern_prod + acc.comm_intern_office +
+    acc.other_exec + acc.other_prod + acc.other_office + acc.other_intern_prod + acc.rounding_diff
+  );
+  acc.total_deduct = round2(
+    acc.uniform_deposit + acc.sso + acc.pvd + acc.tax + acc.deduct_att + acc.deduct_damage + acc.deduct_goods
+  );
+  acc.net_pay = round2(acc.net_pay);
 
-  let updatedRows = 0;
-  for (let r = 1; r < labels.length; r++) {
-    const txt = String(labels[r][0] || '').trim();
-    if (!txt) continue;
-    for (let j = 0; j < labelRules.length; j++) {
-      if (txt.indexOf(labelRules[j][0]) !== -1) {
-        sumSheet.getRange(r + 1, targetCol).setValue(round2(labelRules[j][1]));
-        updatedRows++;
-        break;
+  // 1. บันทึกลงฐานข้อมูลหลัก Accounting_Monthly (Factory_Payroll_DB)
+  saveAccountingMonthlyRow(ym, acc, 'AUTO_CALC', actor || 'ADMIN');
+
+  // 2. สำเนาลงแท็บเก่า "สรุปบัญชีเงินเดือน" ใน HomesteelKK_Salary ด้วย (ถ้ายังมีแท็บนั้นอยู่)
+  try {
+    const sumSheet = getPayrollDb().getSheetByName('สรุปบัญชีเงินเดือน');
+    if (sumSheet) {
+      const targetCol = mo + 1;
+      const lastRow = Math.min(sumSheet.getLastRow(), 35);
+      const labels = sumSheet.getRange(1, 1, lastRow, 1).getValues();
+      const legacyRules = [
+        ['เงินเดือนบริหาร', acc.sal_exec],
+        ['เงินเดือน-ทีมผลิต', acc.sal_prod],
+        ['เงินเดือนออฟฟิศ', acc.sal_office],
+        ['เงินเดือนฝึกงาน-ทีมผลิต', acc.sal_intern_prod],
+        ['เงินเดือนฝึกงาน-ออฟฟิศ', acc.sal_intern_office],
+        ['ค่าล่วงเวลา-ทีมผลิต', acc.ot_prod],
+        ['ค่าล่วงเวลาออฟฟิศ', acc.ot_office],
+        ['ค่าล่วงเวลาฝึกงาน-ทีมผลิต', acc.ot_intern_prod],
+        ['ค่าล่วงเวลาฝึกงานออฟฟิศ', acc.ot_intern_office],
+        ['ค่าคอมต่างๆ +เบี้ยขยัน-ทีมผลิต', acc.comm_prod],
+        ['ค่าคอมต่างๆ +เบี้ยขยัน-ออฟฟิศ', acc.comm_office],
+        ['ค่าคอมต่างๆ +เบี้ยขยัน ฝึกงาน-ทีมผลิต', acc.comm_intern_prod],
+        ['ค่าคอมต่างๆ +เบี้ยขยัน ฝึกงาน-ออฟฟิศ', acc.comm_intern_office],
+        ['รายได้อื่นๆ -ทีมบริหาร', acc.other_exec],
+        ['รายได้อื่นๆ -ทีมผลิต', acc.other_prod],
+        ['รายได้อื่นๆ ออฟฟิศ', acc.other_office],
+        ['รายได้อื่นๆ  ฝึกงาน -ทีมผลิต', acc.other_intern_prod],
+        ['ปัดเศษสตางค์', acc.rounding_diff],
+        ['ค่าชุดยูนิฟอร์ม มัดจำ', acc.uniform_deposit],
+        ['ค่าประกันสังคม', acc.sso],
+        ['กองทุนสำรองเลี้ยงชีพ', acc.pvd],
+        ['หักขาดลามาสายไม่สแกนนิ้ว', acc.deduct_att],
+        ['หักค่าเสียหายจากการทำงาน', acc.deduct_damage],
+        ['หักค่าสินค้า', acc.deduct_goods],
+        ['จำนวนพนักงาน', acc.emp_count]
+      ];
+      for (let r = 1; r < labels.length; r++) {
+        const txt = String(labels[r][0] || '').trim();
+        if (!txt) continue;
+        for (let j = 0; j < legacyRules.length; j++) {
+          if (txt.indexOf(legacyRules[j][0]) !== -1) {
+            sumSheet.getRange(r + 1, targetCol).setValue(round2(legacyRules[j][1]));
+            break;
+          }
+        }
       }
     }
+  } catch (e) {
+    Logger.log('mirror legacy accounting sheet skip: ' + e.message);
   }
+
   SpreadsheetApp.flush();
-  repoAppendAuditLog(actor || 'admin', 'SYNC_ACCOUNTING_SUMMARY', 'สรุปบัญชีเงินเดือน', ym, null, { updatedRows: updatedRows, empCount: acc.empCount }, 'อัปเดตสรุปบัญชีเงินเดือนอัตโนมัติ');
-  return { ok: true, updatedRows: updatedRows, month: ym };
+  repoAppendAuditLog(actor || 'admin', 'SYNC_ACCOUNTING_SUMMARY', SHEETS.ACCOUNTING_MONTHLY, ym,
+    null, { netPay: acc.net_pay, empCount: acc.emp_count }, 'คำนวณและบันทึกสรุปบัญชีเงินเดือนอัตโนมัติ');
+  return { ok: true, updatedRows: ACCOUNTING_ROWS_DEF.length, month: ym, netPay: acc.net_pay };
 }
 
 /**
- * อ่านข้อมูลชีต "สรุปบัญชีเงินเดือน" (ม.ค.–ธ.ค. + รวมทั้งปี) สำหรับแสดงบน Dashboard
+ * นำเข้ายอดเดือนเก่าจากแท็บ "สรุปบัญชีเงินเดือน" เดิม (ทำครั้งเดียวเพื่อให้ประวัติทั้งปีครบ)
+ * จะไม่เขียนทับเดือนที่มีข้อมูล AUTO_CALC จากระบบแล้ว
+ */
+function importLegacyAccountingSummary(year, actor) {
+  const yr = Number(year) || Number(todayStr().slice(0, 4));
+  const payrollSs = getPayrollDb();
+  const sumSheet = payrollSs.getSheetByName('สรุปบัญชีเงินเดือน');
+  if (!sumSheet) throw new Error('ไม่พบแท็บ "สรุปบัญชีเงินเดือน" ในไฟล์เงินเดือนเดิมครับ');
+
+  ensureAccountingMonthlySheet();
+  const existingRows = repoReadAll(SHEETS.ACCOUNTING_MONTHLY).rows;
+  const existingAutoSet = new Set(
+    existingRows.filter(r => String(r.source) === 'AUTO_CALC').map(r => String(r.year_month).trim())
+  );
+
+  const lastRow = Math.min(sumSheet.getLastRow(), 45);
+  const grid = sumSheet.getRange(1, 1, lastRow, 13).getValues();
+  const matchRules = [
+    ['เงินเดือนบริหาร', 'sal_exec'],
+    ['เงินเดือน-ทีมผลิต', 'sal_prod'],
+    ['เงินเดือนออฟฟิศ', 'sal_office'],
+    ['เงินเดือนฝึกงาน-ทีมผลิต', 'sal_intern_prod'],
+    ['เงินเดือนฝึกงาน-ออฟฟิศ', 'sal_intern_office'],
+    ['ค่าล่วงเวลา-ทีมผลิต', 'ot_prod'],
+    ['ค่าล่วงเวลาออฟฟิศ', 'ot_office'],
+    ['ค่าล่วงเวลาฝึกงาน-ทีมผลิต', 'ot_intern_prod'],
+    ['ค่าล่วงเวลาฝึกงานออฟฟิศ', 'ot_intern_office'],
+    ['ค่าคอมต่างๆ +เบี้ยขยัน-ทีมผลิต', 'comm_prod'],
+    ['ค่าคอมต่างๆ +เบี้ยขยัน-ออฟฟิศ', 'comm_office'],
+    ['ค่าคอมต่างๆ +เบี้ยขยัน ฝึกงาน-ทีมผลิต', 'comm_intern_prod'],
+    ['ค่าคอมต่างๆ +เบี้ยขยัน ฝึกงาน-ออฟฟิศ', 'comm_intern_office'],
+    ['รายได้อื่นๆ -ทีมบริหาร', 'other_exec'],
+    ['รายได้อื่นๆ -ทีมผลิต', 'other_prod'],
+    ['รายได้อื่นๆ ออฟฟิศ', 'other_office'],
+    ['รายได้อื่นๆ  ฝึกงาน -ทีมผลิต', 'other_intern_prod'],
+    ['ปัดเศษสตางค์', 'rounding_diff'],
+    ['ค่าชุดยูนิฟอร์ม มัดจำ', 'uniform_deposit'],
+    ['ค่าประกันสังคม', 'sso'],
+    ['กองทุนสำรองเลี้ยงชีพ', 'pvd'],
+    ['ภาษี', 'tax'],
+    ['หักขาดลามาสายไม่สแกนนิ้ว', 'deduct_att'],
+    ['หักค่าเสียหายจากการทำงาน', 'deduct_damage'],
+    ['หักค่าสินค้า', 'deduct_goods'],
+    ['จำนวนพนักงาน', 'emp_count']
+  ];
+
+  let importedMonths = 0;
+  for (let m = 1; m <= 12; m++) {
+    const ym = yr + '-' + pad2(m);
+    if (existingAutoSet.has(ym)) continue;
+
+    const acc = {};
+    let hasData = false;
+    for (let r = 1; r < grid.length; r++) {
+      const txt = String(grid[r][0] || '').trim();
+      if (!txt) continue;
+      const raw = grid[r][m];
+      const num = (raw === '' || raw === null || raw === undefined) ? 0 : Number(raw);
+      if (isNaN(num) || num === 0) continue;
+      for (let j = 0; j < matchRules.length; j++) {
+        if (txt.indexOf(matchRules[j][0]) !== -1) {
+          acc[matchRules[j][1]] = round2(num);
+          hasData = true;
+          break;
+        }
+      }
+    }
+    if (!hasData) continue;
+
+    const incKeys = ['sal_exec', 'sal_prod', 'sal_office', 'sal_intern_prod', 'sal_intern_office', 'ot_prod', 'ot_office', 'ot_intern_prod', 'ot_intern_office', 'comm_prod', 'comm_office', 'comm_intern_prod', 'comm_intern_office', 'other_exec', 'other_prod', 'other_office', 'other_intern_prod', 'rounding_diff'];
+    const dedKeys = ['uniform_deposit', 'sso', 'pvd', 'tax', 'deduct_att', 'deduct_damage', 'deduct_goods'];
+    acc.total_income = round2(incKeys.reduce((s, k) => s + (Number(acc[k]) || 0), 0));
+    acc.total_deduct = round2(dedKeys.reduce((s, k) => s + (-Math.abs(Number(acc[k]) || 0)), 0));
+    dedKeys.forEach(k => { if (acc[k]) acc[k] = -Math.abs(Number(acc[k])); });
+    acc.net_pay = round2(acc.total_income + acc.total_deduct);
+
+    saveAccountingMonthlyRow(ym, acc, 'IMPORTED_SHEET', actor || 'ADMIN');
+    importedMonths++;
+  }
+
+  repoAppendAuditLog(actor || 'admin', 'IMPORT_LEGACY_ACCOUNTING', SHEETS.ACCOUNTING_MONTHLY, String(yr),
+    null, { importedMonths: importedMonths }, 'นำเข้ายอดสรุปบัญชีเดือนเก่าจาก Sheet เดิม');
+  return { ok: true, year: yr, importedMonths: importedMonths };
+}
+
+/**
+ * อ่านข้อมูลสรุปบัญชีเงินเดือนทั้งปี (ม.ค.–ธ.ค.) จากฐานข้อมูล Accounting_Monthly ใน Factory_Payroll_DB
  */
 function getAccountingSummaryData(yearMonth) {
   const ym = String(yearMonth || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM')).trim();
   const [yr, mo] = ym.split('-').map(Number);
-  const payrollSs = getPayrollDb();
-  const sumSheet = payrollSs.getSheetByName('สรุปบัญชีเงินเดือน');
-  const sheetUrl = payrollSs.getUrl() + (sumSheet ? ('#gid=' + sumSheet.getSheetId()) : '');
 
-  if (!sumSheet) {
-    return { ok: false, message: 'ไม่พบชีต "สรุปบัญชีเงินเดือน" ใน Google Sheet เงินเดือนครับ', sheetUrl: sheetUrl, rows: [] };
-  }
+  ensureAccountingMonthlySheet();
+  const dbRows = repoReadAll(SHEETS.ACCOUNTING_MONTHLY).rows;
+  const byMonth = {};
+  const yearsSet = new Set([yr]);
 
-  const lastRow = Math.min(sumSheet.getLastRow(), 50);
-  const lastCol = Math.min(Math.max(sumSheet.getLastColumn(), 13), 15);
-  if (lastRow < 2) {
-    return { ok: true, year: yr, selectedMonth: mo, sheetUrl: sheetUrl, rows: [], monthlyNet: Array(12).fill(0), monthlyIncome: Array(12).fill(0), monthlyDeduct: Array(12).fill(0), monthlyEmp: Array(12).fill(0) };
-  }
+  dbRows.forEach(r => {
+    const rym = String(r.year_month || '').trim();
+    if (/^\d{4}-\d{2}$/.test(rym)) {
+      yearsSet.add(Number(rym.slice(0, 4)));
+      if (rym.indexOf(yr + '-') === 0) {
+        const mIdx = Number(rym.slice(5, 7)) - 1;
+        if (mIdx >= 0 && mIdx < 12) byMonth[mIdx] = r;
+      }
+    }
+  });
 
-  const grid = sumSheet.getRange(1, 1, lastRow, lastCol).getValues();
-  const rows = [];
   const monthlyIncome = Array(12).fill(0);
   const monthlyDeduct = Array(12).fill(0);
   const monthlyNet = Array(12).fill(0);
   const monthlyEmp = Array(12).fill(0);
-  let hasExplicitNetRow = false;
+  const monthSources = Array(12).fill('');
 
-  for (let r = 1; r < grid.length; r++) {
-    const label = String(grid[r][0] || '').trim();
-    if (!label) continue;
+  for (let m = 0; m < 12; m++) {
+    const rec = byMonth[m];
+    if (!rec) continue;
+    monthlyIncome[m] = round2(Number(rec.total_income) || 0);
+    monthlyDeduct[m] = round2(Math.abs(Number(rec.total_deduct) || 0));
+    monthlyNet[m] = round2(Number(rec.net_pay) || 0);
+    monthlyEmp[m] = Math.round(Number(rec.emp_count) || 0);
+    monthSources[m] = String(rec.source || '');
+  }
 
+  const rows = ACCOUNTING_ROWS_DEF.map(def => {
     const months = [];
-    let hasAnyNum = false;
     for (let m = 0; m < 12; m++) {
-      const raw = grid[r][m + 1];
-      const n = (raw === '' || raw === null || raw === undefined) ? 0 : Number(raw);
-      const val = isNaN(n) ? 0 : round2(n);
-      if (val !== 0) hasAnyNum = true;
-      months.push(val);
+      const rec = byMonth[m];
+      months.push(rec ? round2(Number(rec[def.key]) || 0) : 0);
     }
-
-    const isCount = label.indexOf('จำนวนพนักงาน') !== -1;
-    const isTotal = label.indexOf('รวม') !== -1 || label.indexOf('สุทธิ') !== -1 || label.indexOf('ยอดโอน') !== -1;
-    const isDeduct = !isTotal && !isCount && (
-      label.indexOf('หัก') !== -1 || label.indexOf('ประกันสังคม') !== -1 ||
-      label.indexOf('กองทุน') !== -1 || label.indexOf('มัดจำ') !== -1 || label.indexOf('ภาษี') !== -1
-    );
-    const kind = isCount ? 'count' : (isTotal ? 'summary' : (!hasAnyNum && label.indexOf('-') === -1 && label.length < 30 ? 'section' : (isDeduct ? 'deduct' : 'income')));
-
-    // คอลัมน์รวมทั้งปี: สำหรับจำนวนพนักงานคิดเป็นค่าเฉลี่ยเดือนที่มีข้อมูล ที่เหลือรวม 12 เดือน
     let total = 0;
-    if (isCount) {
-      const activeMonths = months.filter(v => v > 0);
-      total = activeMonths.length ? round2(activeMonths.reduce((a, b) => a + b, 0) / activeMonths.length) : 0;
-      for (let m = 0; m < 12; m++) monthlyEmp[m] = months[m];
+    if (def.kind === 'count') {
+      const active = months.filter(v => v > 0);
+      total = active.length ? round2(active.reduce((a, b) => a + b, 0) / active.length) : 0;
     } else {
       total = round2(months.reduce((a, b) => a + b, 0));
     }
-
-    if (isTotal && (label.indexOf('สุทธิ') !== -1 || label.indexOf('จ่าย') !== -1 || label.indexOf('โอน') !== -1 || label.indexOf('รวมทั้งหมด') !== -1)) {
-      hasExplicitNetRow = true;
-      for (let m = 0; m < 12; m++) monthlyNet[m] = months[m];
-    } else if (!isTotal && !isCount && kind !== 'section') {
-      for (let m = 0; m < 12; m++) {
-        if (kind === 'deduct' || months[m] < 0) monthlyDeduct[m] = round2(monthlyDeduct[m] + Math.abs(months[m]));
-        else monthlyIncome[m] = round2(monthlyIncome[m] + months[m]);
-      }
-    }
-
-    rows.push({
-      rowIndex: r + 1,
-      label: label,
-      kind: kind,
+    return {
+      key: def.key,
+      label: def.label,
+      kind: def.kind,
       months: months,
       total: total
-    });
-  }
+    };
+  });
 
-  if (!hasExplicitNetRow) {
-    for (let m = 0; m < 12; m++) {
-      monthlyNet[m] = round2(monthlyIncome[m] - monthlyDeduct[m]);
-    }
-  }
-
+  const hasAnyMonth = Object.keys(byMonth).length > 0;
   return {
     ok: true,
     year: yr,
     selectedMonth: mo,
-    sheetUrl: sheetUrl,
+    availableYears: Array.from(yearsSet).sort((a, b) => b - a),
+    hasAnyMonth: hasAnyMonth,
+    monthSources: monthSources,
     rows: rows,
     monthlyIncome: monthlyIncome,
     monthlyDeduct: monthlyDeduct,

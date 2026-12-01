@@ -396,3 +396,8 @@ function adminGetAccountingSummary(adminSecret, yearMonth) {
   verifyAdminSecret(adminSecret);
   return getAccountingSummaryData(yearMonth);
 }
+
+function adminImportLegacyAccounting(adminSecret, year) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => importLegacyAccountingSummary(year, 'ADMIN'));
+}
