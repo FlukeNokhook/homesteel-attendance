@@ -1161,86 +1161,86 @@
       String(c.flags || '').split(',').map(f => f.trim()).filter(Boolean).forEach(f => {
         ev.push(`<div style="color:#b45309; font-weight:600;">⚠️ ${esc(FLAG_TH[f] || f)}</div>`);
       });
-      if (c.admin_note) ev.push(`<div style="color:#6d28d9;">✏️ แอดมิน: ${esc(c.admin_note)}</div>`);
 
-      const kpiHtml = `<div class="day-kpi-grid">
-        <div class="day-kpi"><div class="dk-lbl">เข้า</div><div class="dk-val">${esc(c.first_in || '-')}</div></div>
-        <div class="day-kpi"><div class="dk-lbl">ออก</div><div class="dk-val">${esc(c.last_out || '-')}</div></div>
-        <div class="day-kpi"><div class="dk-lbl">ทำงาน</div><div class="dk-val" style="color:var(--green);">${hm(c.work_minutes)}</div></div>
-        <div class="day-kpi"><div class="dk-lbl">สาย (น.)</div><div class="dk-val" style="color:${c.late_min > 0 ? 'var(--red)' : 'var(--muted)'};">${c.late_min > 0 ? c.late_min : '-'}</div></div>
-        <div class="day-kpi"><div class="dk-lbl">ลา (ชม.)</div><div class="dk-val" style="color:${c.leave_hours > 0 ? 'var(--brand)' : 'var(--muted)'};">${c.leave_hours > 0 ? c.leave_hours : '-'}</div></div>
-        <div class="day-kpi"><div class="dk-lbl">OT จ่าย</div><div class="dk-val" style="color:${c.ot_paid_hours > 0 ? '#047857' : 'var(--muted)'};">${c.ot_paid_hours > 0 ? c.ot_paid_hours : '-'}</div></div>
+      // แถบสรุป 1 บรรทัด (โชว์เฉพาะตัวเลขที่มีค่าจริง ไม่รกตา)
+      const badges = [];
+      badges.push(`<span class="pill pill-green" style="font-size:12.5px;">⏱️ ทำงาน ${hm(c.work_minutes)} ชม.</span>`);
+      if (c.late_min > 0) badges.push(`<span class="pill pill-red" style="font-size:12.5px;">⏰ สาย ${c.late_min} น.</span>`);
+      if (c.absent_min > 0) badges.push(`<span class="pill pill-red" style="font-size:12.5px;">🚫 ขาด ${(c.absent_min / 60).toFixed(1).replace('.0', '')} ชม.</span>`);
+      if (c.leave_hours > 0) badges.push(`<span class="pill pill-blue" style="font-size:12.5px;">📝 ลา ${c.leave_hours} ชม.</span>`);
+      if (c.ot_paid_hours > 0) badges.push(`<span class="pill pill-green" style="font-size:12.5px;">💪 OT จ่าย ${c.ot_paid_hours} ชม.</span>`);
+      const kpiHtml = `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:10px;">
+        <div style="font-size:14px;">🕒 เวลาเข้า–ออก: <b class="mono" style="font-size:15px;">${esc(c.first_in || '-')} – ${esc(c.last_out || '-')}</b></div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">${badges.join('')}</div>
       </div>`;
 
-      // เปรียบเทียบเวลาสแกนนิ้วจริง (Original) vs เวลาหลังแอดมินแก้ไข + ประวัติการแก้ไข
+      // เปรียบเทียบเวลาสแกนนิ้วจริง (Original) vs เวลาหลังแอดมินแก้ไข (แบบกระชับ)
       const rawScans = c.raw_scans || [];
       const rawInDisp = c.raw_in || 'ไม่ได้สแกน';
       const rawOutDisp = c.raw_out || 'ไม่ได้สแกน';
       const corrs = c.corrections || [];
       const hasDiffFromRaw = c.isCorrected || corrs.length > 0 || (c.first_in && c.first_in !== (c.raw_in || '')) || (c.last_out && c.last_out !== (c.raw_out || ''));
+      const rawNote = String(c.admin_note || '');
+      const isOffsiteInit = rawNote.indexOf('[นอกสถานที่]') !== -1 || rawNote.indexOf('นอกสถานที่') !== -1 || rawNote.indexOf('ต่างจังหวัด') !== -1;
+      const cleanNote = rawNote.replace(/\[นอกสถานที่\]\s*/g, '').trim();
+
       let compareHtml = '';
       if (hasDiffFromRaw) {
         const inChanged = (c.first_in || '') !== (c.raw_in || '');
         const outChanged = (c.last_out || '') !== (c.raw_out || '');
-        const corrRows = corrs.length ? `<div style="margin-top:8px; padding-top:8px; border-top:1px dashed #cbd5e1; font-size:11.5px; color:#475569; display:grid; gap:3px;">
-          <div style="font-weight:700; color:#334155;">🕒 ประวัติการแก้เวลาโดยแอดมิน (${corrs.length} ครั้ง):</div>
-          ${corrs.map(h => {
-            const tsStr = h.timestamp ? (shortDate(h.timestamp.slice(0, 10)) + ' ' + h.timestamp.slice(11, 16)) : '-';
-            const befStr = `${h.before_in || 'ว่าง'}–${h.before_out || 'ว่าง'}`;
-            const aftStr = `${h.after_in || 'ว่าง'}–${h.after_out || 'ว่าง'}`;
-            return `<div>• <span class="mono">${esc(tsStr)}</span> • <span class="mono">${esc(befStr)}</span> → <b class="mono" style="color:#6d28d9;">${esc(aftStr)}</b>${h.reason ? ` (${esc(h.reason)})` : ''}</div>`;
-          }).join('')}
-        </div>` : '';
-        compareHtml = `<div style="background:#faf5ff; border:1px solid #d8b4fe; border-radius:10px; padding:10px 12px; margin-bottom:12px;">
+        const corrRows = corrs.length ? `<details style="margin-top:8px; padding-top:6px; border-top:1px dashed #d8b4fe; font-size:12px; color:#475569;">
+          <summary style="cursor:pointer; font-weight:600; color:#6d28d9; user-select:none;">🕒 ดูประวัติการแก้เวลา (${corrs.length} ครั้ง)</summary>
+          <div style="margin-top:6px; display:grid; gap:3px;">
+            ${corrs.map(h => {
+              const tsStr = h.timestamp ? (shortDate(h.timestamp.slice(0, 10)) + ' ' + h.timestamp.slice(11, 16)) : '-';
+              const befStr = `${h.before_in || 'ว่าง'}–${h.before_out || 'ว่าง'}`;
+              const aftStr = `${h.after_in || 'ว่าง'}–${h.after_out || 'ว่าง'}`;
+              return `<div>• <span class="mono">${esc(tsStr)}</span> • <span class="mono">${esc(befStr)}</span> → <b class="mono" style="color:#6d28d9;">${esc(aftStr)}</b>${h.reason ? ` (${esc(h.reason)})` : ''}</div>`;
+            }).join('')}
+          </div>
+        </details>` : '';
+        compareHtml = `<div style="background:#faf5ff; border:1px solid #d8b4fe; border-radius:10px; padding:10px 12px; margin-bottom:10px;">
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:12.5px;">
             <div style="background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;">
-              <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:4px;">🖐️ สแกนนิ้วจริงจากเครื่อง (Original)</div>
-              <div>เข้า: <b class="mono" style="color:${c.raw_in ? '#0f172a' : 'var(--red)'};">${esc(rawInDisp)}</b> &nbsp;|&nbsp; ออก: <b class="mono" style="color:${c.raw_out ? '#0f172a' : 'var(--red)'};">${esc(rawOutDisp)}</b></div>
-              ${rawScans.length ? `<div style="font-size:11px; color:var(--muted); margin-top:2px;">สแกนดิบทั้งหมด (${rawScans.length} ครั้ง): <span class="mono">${esc(rawScans.join(', '))}</span></div>` : `<div style="font-size:11px; color:var(--red); margin-top:2px;">ไม่มีข้อมูลสแกนนิ้วในวันนี้</div>`}
+              <div style="font-size:11px; font-weight:700; color:#64748b; margin-bottom:3px;">🖐️ สแกนจริงจากเครื่อง</div>
+              <div><b class="mono" style="color:${c.raw_in ? '#0f172a' : 'var(--red)'};">${esc(rawInDisp)}</b> – <b class="mono" style="color:${c.raw_out ? '#0f172a' : 'var(--red)'};">${esc(rawOutDisp)}</b></div>
+              ${rawScans.length > 2 ? `<div style="font-size:11px; color:var(--muted); margin-top:2px;">สแกนทั้งหมด: <span class="mono">${esc(rawScans.join(', '))}</span></div>` : ''}
             </div>
             <div style="background:#fff; border:1px solid #c084fc; border-radius:8px; padding:8px 10px;">
-              <div style="font-size:11px; font-weight:700; color:#6d28d9; margin-bottom:4px;">✏️ เวลาหลังแอดมินแก้ไข (ใช้คำนวณจริง)</div>
-              <div>เข้า: <b class="mono" style="color:${inChanged ? '#6d28d9' : '#0f172a'};">${esc(c.first_in || '-')}</b>${inChanged ? ' <span style="font-size:10.5px; background:#f3e8ff; color:#6d28d9; padding:0 4px; border-radius:4px;">แก้</span>' : ''} &nbsp;|&nbsp; ออก: <b class="mono" style="color:${outChanged ? '#6d28d9' : '#0f172a'};">${esc(c.last_out || '-')}</b>${outChanged ? ' <span style="font-size:10.5px; background:#f3e8ff; color:#6d28d9; padding:0 4px; border-radius:4px;">แก้</span>' : ''}</div>
-              <div style="font-size:11px; color:var(--muted); margin-top:2px;">สถานะ: <b>${c.isOffsite ? 'ทำงานนอกสถานที่ (ไม่หัก 10 บ.)' : 'แก้เวลาปกติ'}</b></div>
+              <div style="font-size:11px; font-weight:700; color:#6d28d9; margin-bottom:3px;">✏️ แอดมินแก้เป็น ${c.isOffsite ? '<span style="background:#dbeafe; color:#1d4ed8; padding:0 5px; border-radius:4px;">นอกสถานที่</span>' : '<span style="background:#f3e8ff; color:#6d28d9; padding:0 5px; border-radius:4px;">แก้เวลา</span>'}</div>
+              <div><b class="mono" style="color:${inChanged ? '#6d28d9' : '#0f172a'};">${esc(c.first_in || '-')}</b> – <b class="mono" style="color:${outChanged ? '#6d28d9' : '#0f172a'};">${esc(c.last_out || '-')}</b></div>
+              ${cleanNote ? `<div style="font-size:11.5px; color:#475569; margin-top:2px;">เหตุผล: <b>${esc(cleanNote)}</b></div>` : ''}
             </div>
           </div>
           ${corrRows}
         </div>`;
       } else if (rawScans.length) {
-        compareHtml = `<div style="font-size:11.5px; color:var(--text-2); background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:6px 10px; margin-bottom:10px;">
-          🖐️ ข้อมูลสแกนนิ้วจริงจากเครื่อง (${rawScans.length} ครั้ง): <b class="mono">${esc(rawScans.join(', '))}</b> <span style="color:var(--green);">• ไม่มีการแก้ไขโดยแอดมิน</span>
+        compareHtml = `<div style="font-size:12px; color:var(--text-2); background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:7px 10px; margin-bottom:10px;">
+          🖐️ สแกนจากเครื่อง (${rawScans.length} ครั้ง): <b class="mono">${esc(rawScans.join(', '))}</b> <span style="color:var(--green);">• ปกติ (ไม่มีการแก้ไข)</span>
         </div>`;
       }
 
       const evHtml = ev.length
-        ? `<div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:14px; display:grid; gap:4px; font-size:12.5px; line-height:1.45;">${ev.join('')}</div>`
-        : `<div style="font-size:12.5px; color:var(--muted); margin-bottom:12px;">ไม่มีใบลา โอที หรือเหตุการณ์พิเศษในวันนี้</div>`;
-
-      const rawNote = String(c.admin_note || '');
-      const isOffsiteInit = rawNote.indexOf('[นอกสถานที่]') !== -1 || rawNote.indexOf('นอกสถานที่') !== -1 || rawNote.indexOf('ต่างจังหวัด') !== -1;
-      const cleanNote = rawNote.replace(/\[นอกสถานที่\]\s*/g, '').trim();
+        ? `<div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:9px 12px; margin-bottom:12px; display:grid; gap:4px; font-size:12.5px; line-height:1.45;">${ev.join('')}</div>`
+        : '';
 
       const editFormHtml = STATE.locked
         ? `<div class="callout warn" style="margin-bottom:0;"><span>🔒</span><div>งวดนี้ถูกล็อกแล้ว หากต้องการแก้ไขเวลากรุณาปลดล็อกงวดก่อนครับ</div></div>`
         : `<div style="border-top:1px solid var(--border); padding-top:12px;">
-            <div style="font-weight:700; font-size:13.5px; margin-bottom:10px;">✏️ แก้ไขเวลาของวันนี้ (ไม่แก้ไขข้อมูลสแกนดิบ)</div>
-            <div class="grid-2">
-              <div class="field"><label>เวลาเข้า (HH:mm)</label><input id="mcIn" class="input" type="time" value="${esc(c.first_in || '')}" /></div>
-              <div class="field"><label>เวลาออก (HH:mm)</label><input id="mcOut" class="input" type="time" value="${esc(c.last_out || '')}" /></div>
+            <div style="font-weight:700; font-size:13.5px; margin-bottom:8px;">✏️ แก้ไขเวลาของวันนี้</div>
+            <div class="grid-2" style="margin-bottom:8px;">
+              <div class="field" style="margin-bottom:0;"><label>เวลาเข้า</label><input id="mcIn" class="input" type="time" value="${esc(c.first_in || '')}" /></div>
+              <div class="field" style="margin-bottom:0;"><label>เวลาออก</label><input id="mcOut" class="input" type="time" value="${esc(c.last_out || '')}" /></div>
             </div>
-            <div class="field" style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 12px; margin-bottom:12px;">
-              <label style="display:flex; align-items:flex-start; gap:8px; margin:0; cursor:pointer; color:#1e3a8a;">
-                <input id="mcOffsite" type="checkbox" ${isOffsiteInit ? 'checked' : ''} style="margin-top:3px; width:16px; height:16px;" />
-                <span><b>ทำงานนอกสถานที่ / ต่างจังหวัด (ไม่หักค่าปรับลืมสแกน)</b><br>
-                <span style="font-size:11.5px; font-weight:400; color:#475569;">ติ๊ก → ขึ้นป้าย <b>นอก</b> และไม่หัก 10 บ. | ไม่ติ๊ก → ขึ้นป้าย <b>แก้</b> (ถ้าลืมสแกนจริงยังหัก 10 บ.)</span></span>
-              </label>
-            </div>
-            <div class="grid-2">
-              <div class="field"><label>หมายเหตุ (แสดงในตาราง)</label><input id="mcNote" class="input" value="${esc(cleanNote)}" placeholder="เช่น ไฟดับ / ลืมสแกนออก / ออกส่งของ" /></div>
-              <div class="field"><label>เหตุผลการแก้ไข (Audit Log) *</label><input id="mcReason" class="input" placeholder="เลือกด้านล่าง หรือพิมพ์เอง" />
-                <div class="reason-chips">
-                  ${['ไฟดับ', 'ลืมสแกนออก', 'ลืมสแกนเข้า', 'เครื่องสแกนมีปัญหา', 'ออกส่งของ/นอกสถานที่', 'แก้ตามหลักฐาน/แจ้งแล้ว'].map(t => `<button type="button" class="reason-chip" onclick="document.getElementById('mcReason').value='${t}'; if(!document.getElementById('mcNote').value) document.getElementById('mcNote').value='${t}'; document.getElementById('mcReason').focus();">${t}</button>`).join('')}
-                </div>
+            <label style="display:flex; align-items:center; gap:8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:8px 10px; margin-bottom:10px; cursor:pointer; color:#1e3a8a; font-size:13px;">
+              <input id="mcOffsite" type="checkbox" ${isOffsiteInit ? 'checked' : ''} style="width:16px; height:16px; accent-color:var(--brand);" />
+              <span><b>ทำงานนอกสถานที่ / ต่างจังหวัด</b> <span style="font-size:12px; color:#475569;">(ไม่หักค่าปรับลืมสแกน 10 บ.)</span></span>
+            </label>
+            <div class="field" style="margin-bottom:0;">
+              <label>เหตุผล / หมายเหตุ *</label>
+              <input id="mcReason" class="input" value="${esc(cleanNote)}" placeholder="เลือกด้านล่าง หรือพิมพ์เอง (แสดงในตารางและบันทึก Audit Log)" />
+              <div class="reason-chips">
+                ${['ไฟดับ', 'ลืมสแกนออก', 'ลืมสแกนเข้า', 'เครื่องสแกนมีปัญหา', 'ออกส่งของ/นอกสถานที่', 'แก้ตามหลักฐาน/แจ้งแล้ว'].map(t => `<button type="button" class="reason-chip" onclick="document.getElementById('mcReason').value='${t}'; document.getElementById('mcReason').focus();">${t}</button>`).join('')}
               </div>
             </div>
           </div>`;
@@ -1248,7 +1248,7 @@
       const root = $('modalRoot');
       const fullName = r.name + (r.nickname && r.nickname !== r.name ? ` (${r.nickname})` : '');
       root.innerHTML = `<div class="modal-bg"><div class="modal wide">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <span class="day-nav">
               <button type="button" data-act="prev" title="วันก่อนหน้า" ${cIdx <= 0 ? 'disabled' : ''}>‹</button>
@@ -1278,26 +1278,25 @@
       const okBtn = root.querySelector('[data-act="ok"]');
       if (okBtn) {
         const submitOnEnter = e => { if (e.key === 'Enter') { e.preventDefault(); okBtn.click(); } };
-        ['mcIn', 'mcOut', 'mcNote', 'mcReason'].forEach(id => { const el = $(id); if (el) el.addEventListener('keydown', submitOnEnter); });
+        ['mcIn', 'mcOut', 'mcReason'].forEach(id => { const el = $(id); if (el) el.addEventListener('keydown', submitOnEnter); });
         okBtn.onclick = async () => {
           const reason = $('mcReason').value.trim();
-          if (!reason) { toast('กรุณาระบุเหตุผลการแก้ไขก่อนบันทึกครับ (กดปุ่มเหตุผลด่วนด้านล่างได้)', 'error'); $('mcReason').focus(); return; }
+          if (!reason) { toast('กรุณาระบุเหตุผล / หมายเหตุก่อนบันทึกครับ (กดปุ่มด้านล่างได้)', 'error'); $('mcReason').focus(); return; }
           const newIn = $('mcIn').value;
           const newOut = $('mcOut').value;
           const isOff = $('mcOffsite').checked;
-          const rawN = $('mcNote').value.trim();
-          const finalNote = isOff ? ('[นอกสถานที่]' + (rawN ? ' ' + rawN : '')) : rawN;
+          const finalNote = isOff ? ('[นอกสถานที่] ' + reason) : reason;
           const prevSnap = { newIn: c.first_in || '', newOut: c.last_out || '', note: c.admin_note || '' };
           const canUndo = !!(prevSnap.newIn && prevSnap.newOut);
           close();
           try {
-            await call('adminCorrectAttendance', { workDate: c.date, employeeId: r.employee_id, newIn, newOut, note: finalNote, reason });
+            await call('adminCorrectAttendance', c.date, r.employee_id, newIn, newOut, finalNote, reason);
             const msg = `บันทึกแล้ว: ${r.nickname || r.name} ${shortDate(c.date)} เวลา ${newIn || '-'}–${newOut || '-'}${isOff ? ' (นอกสถานที่)' : ''}`;
             toast(msg, 'success', canUndo ? {
               label: '↩ เลิกทำ',
               onClick: async () => {
                 try {
-                  await call('adminCorrectAttendance', { workDate: c.date, employeeId: r.employee_id, newIn: prevSnap.newIn, newOut: prevSnap.newOut, note: prevSnap.note, reason: 'เลิกทำการแก้ไขก่อนหน้า' });
+                  await call('adminCorrectAttendance', c.date, r.employee_id, prevSnap.newIn, prevSnap.newOut, prevSnap.note, 'เลิกทำการแก้ไขก่อนหน้า');
                   toast('คืนค่าเวลาเดิมเรียบร้อย', 'success');
                   loadInit();
                 } catch (err2) { toast(err2.message, 'error'); }
@@ -1724,32 +1723,33 @@
       const isOffsiteInit = rawNote.indexOf('[นอกสถานที่]') !== -1 || rawNote.indexOf('นอกสถานที่') !== -1 || rawNote.indexOf('ต่างจังหวัด') !== -1;
       const cleanNote = rawNote.replace(/\[นอกสถานที่\]\s*/g, '').trim();
       const html = `
-        <div class="grid-2">
-          <div><label class="card-sub">เวลาเข้า (HH:mm)</label><input id="cIn" type="time" class="input" value="${esc(firstIn || '')}" /></div>
-          <div><label class="card-sub">เวลาออก (HH:mm)</label><input id="cOut" type="time" class="input" value="${esc(lastOut || '')}" /></div>
+        <div class="grid-2" style="margin-bottom:8px;">
+          <div class="field" style="margin-bottom:0;"><label>เวลาเข้า</label><input id="cIn" type="time" class="input" value="${esc(firstIn || '')}" /></div>
+          <div class="field" style="margin-bottom:0;"><label>เวลาออก</label><input id="cOut" type="time" class="input" value="${esc(lastOut || '')}" /></div>
         </div>
-        <label style="display:flex; gap:10px; align-items:flex-start; padding:10px 12px; margin-bottom:10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; cursor:pointer;">
-          <input id="cOffsite" type="checkbox" ${isOffsiteInit ? 'checked' : ''} style="margin-top:3px; width:16px; height:16px; accent-color:var(--brand);" />
-          <div>
-            <div style="font-weight:600; font-size:13.5px; color:#1e3a8a;">ทำงานนอกสถานที่ / ต่างจังหวัด (ไม่หักค่าปรับลืมสแกน)</div>
-            <div class="card-sub" style="margin-top:2px;">หากติ๊กช่องนี้ ระบบจะ<b>ไม่หักค่าปรับลืมสแกนนิ้ว 10 บาท/ครั้ง</b> ในวันนี้ (ถ้าไม่ติ๊ก จะยังคงหัก 10 บาทอัตโนมัติแม้จะเติมเวลาให้แล้ว)</div>
-          </div>
+        <label style="display:flex; gap:8px; align-items:center; padding:8px 10px; margin-bottom:10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; cursor:pointer; color:#1e3a8a; font-size:13px;">
+          <input id="cOffsite" type="checkbox" ${isOffsiteInit ? 'checked' : ''} style="width:16px; height:16px; accent-color:var(--brand);" />
+          <span><b>ทำงานนอกสถานที่ / ต่างจังหวัด</b> <span style="font-size:12px; color:#475569;">(ไม่หักค่าปรับลืมสแกน 10 บ.)</span></span>
         </label>
-        <div style="margin-bottom:10px;"><label class="card-sub">หมายเหตุ (แสดงในตาราง)</label><input id="cNote" class="input" value="${esc(cleanNote)}" placeholder="เช่น ลืมสแกนออกตอนเที่ยง / ออกส่งของลูกค้า" /></div>
-        <div><label class="card-sub">เหตุผลการแก้ไข (บันทึกลง Audit Log) *</label><input id="cReason" class="input" placeholder="ระบุเหตุผลการปรับแก้เวลา" /></div>`;
+        <div class="field" style="margin-bottom:0;">
+          <label>เหตุผล / หมายเหตุ *</label>
+          <input id="cReason" class="input" value="${esc(cleanNote)}" placeholder="เลือกด้านล่าง หรือพิมพ์เอง (แสดงในตารางและบันทึก Audit Log)" />
+          <div class="reason-chips">
+            ${['ไฟดับ', 'ลืมสแกนออก', 'ลืมสแกนเข้า', 'เครื่องสแกนมีปัญหา', 'ออกส่งของ/นอกสถานที่', 'แก้ตามหลักฐาน/แจ้งแล้ว'].map(t => `<button type="button" class="reason-chip" onclick="document.getElementById('cReason').value='${t}'; document.getElementById('cReason').focus();">${t}</button>`).join('')}
+          </div>
+        </div>`;
       const root = $('modalRoot');
       root.innerHTML = `<div class="modal-bg"><div class="modal">
         <h3>แก้ไขเวลา • ${esc(empName)}</h3><p>วันที่ ${esc(shortDate(workDate))} (จะไม่แก้ไขข้อมูลสแกนดิบ)</p>${html}
-        <div class="modal-actions"><button class="btn btn-ghost" id="cCancel">ยกเลิก</button><button class="btn btn-primary" id="cSave">บันทึกการแก้ไข</button></div>
+        <div class="modal-actions"><button class="btn btn-ghost" id="cCancel">ยกเลิก</button><button class="btn btn-primary" id="cSave">💾 บันทึกการแก้ไข</button></div>
       </div></div>`;
       $('cCancel').onclick = () => { root.innerHTML = ''; };
+      const submitOnEnter = e => { if (e.key === 'Enter') { e.preventDefault(); $('cSave').click(); } };
+      ['cIn', 'cOut', 'cReason'].forEach(id => { const el = $(id); if (el) el.addEventListener('keydown', submitOnEnter); });
       $('cSave').onclick = async () => {
         const reason = $('cReason').value.trim();
-        if (!reason) { toast('กรุณาระบุเหตุผลการแก้ไขครับ', 'error'); return; }
-        let finalNote = $('cNote').value.trim();
-        if ($('cOffsite').checked) {
-          finalNote = '[นอกสถานที่]' + (finalNote ? ' ' + finalNote : '');
-        }
+        if (!reason) { toast('กรุณาระบุเหตุผล / หมายเหตุก่อนบันทึกครับ', 'error'); $('cReason').focus(); return; }
+        const finalNote = $('cOffsite').checked ? ('[นอกสถานที่] ' + reason) : reason;
         try {
           await call('adminCorrectAttendance', workDate, empId, $('cIn').value, $('cOut').value, finalNote, reason);
           root.innerHTML = '';
