@@ -2269,3 +2269,151 @@ function deleteAccountingMonths(yearMonths, actor) {
     null, { deletedCount: existing.length }, 'ลบยอดสรุปบัญชีเงินเดือนของเดือนที่เลือกออกจากตาราง');
   return { ok: true, months: list, deletedCount: existing.length };
 }
+
+/**
+ * ย้ายข้อมูลจริงเดือน ก.ย.–ต.ค. 2026 (เวลาสแกน, รายวัน, ลา, โอที, วันหยุด, ค่าพิเศษ)
+ * และตารางสรุปบัญชีเงินเดือน (ม.ค.–ต.ค. 2026) จาก Dev Factory_Payroll_DB เข้า Official ครั้งเดียว
+ * ไม่แตะต้องชีต Employees (line_user_id), Settings หรือข้อมูลเดือน พ.ย.–ธ.ค. ของ Official
+ */
+function ensureDevSepOctMigration() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('MIGRATED_DEV_SEPOCT_V1') === '1') return;
+
+  const DEV_DB_ID = '1uUzRB7F2Xxy8oCDA7UJ0o3BMXeR2K0797tpabR6vWkw';
+  const targetDb = repoGetMainDb();
+  if (targetDb.getId() === DEV_DB_ID) return; // รันเฉพาะบน Official เท่านั้น
+
+  withScriptLock(() => {
+    if (props.getProperty('MIGRATED_DEV_SEPOCT_V1') === '1') return;
+    let srcDb;
+    try {
+      srcDb = SpreadsheetApp.openById(DEV_DB_ID);
+    } catch (e) {
+      Logger.log('ensureDevSepOctMigration open Dev DB failed: ' + e.message);
+      return;
+    }
+
+    ensureBonusSheets();
+    ensureAccountingMonthlySheet();
+
+    const normVal = (v, colName) => {
+      if (v instanceof Date) {
+        const cn = String(colName || '').toLowerCase();
+        if (cn === 'first_in' || cn === 'last_out' || cn.indexOf('_start') !== -1 || cn.indexOf('_end') !== -1) {
+          return Utilities.formatDate(v, TIMEZONE, 'HH:mm');
+        }
+        if (cn.indexOf('timestamp') !== -1 || cn.indexOf('_at') !== -1) {
+          return Utilities.formatDate(v, TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
+        }
+        return Utilities.formatDate(v, TIMEZONE, 'yyyy-MM-dd');
+      }
+      return v;
+    };
+
+    const readSrcObjects = (sheetName) => {
+      const sh = srcDb.getSheetByName(sheetName);
+      if (!sh || sh.getLastRow() < 2) return [];
+      const data = sh.getDataRange().getValues();
+      const hdrs = data[0].map(h => String(h || '').trim());
+      const out = [];
+      for (let i = 1; i < data.length; i++) {
+        const row = data[i];
+        if (!row.some(c => c !== '' && c !== null && c !== undefined)) continue;
+        const obj = {};
+        for (let j = 0; j < hdrs.length; j++) {
+          if (hdrs[j]) obj[hdrs[j]] = normVal(row[j], hdrs[j]);
+        }
+        out.push(obj);
+      }
+      return out;
+    };
+
+    const mergeSheet = (sheetName, filterFn, replaceTargetFn, dedupeKeyFn) => {
+      const srcRows = readSrcObjects(sheetName).filter(filterFn);
+      if (!srcRows.length) return 0;
+
+      let dstSh = targetDb.getSheetByName(sheetName);
+      if (!dstSh) {
+        const srcSh = srcDb.getSheetByName(sheetName);
+        const srcHdrs = srcSh.getRange(1, 1, 1, srcSh.getLastColumn()).getValues()[0];
+        dstSh = targetDb.insertSheet(sheetName);
+        dstSh.getRange(1, 1, 1, srcHdrs.length).setValues([srcHdrs]).setFontWeight('bold');
+        dstSh.setFrozenRows(1);
+      }
+
+      const dstLastCol = Math.max(1, dstSh.getLastColumn());
+      const dstHdrs = dstSh.getRange(1, 1, 1, dstLastCol).getValues()[0].map(h => String(h || '').trim());
+
+      // อ่านแถวเดิมของปลายทาง
+      const existingData = dstSh.getLastRow() >= 2
+        ? dstSh.getRange(2, 1, dstSh.getLastRow() - 1, dstLastCol).getValues()
+        : [];
+      const existingObjs = existingData.map(row => {
+        const o = {};
+        for (let j = 0; j < dstHdrs.length; j++) {
+          if (dstHdrs[j]) o[dstHdrs[j]] = normVal(row[j], dstHdrs[j]);
+        }
+        return o;
+      });
+
+      if (replaceTargetFn) {
+        // เก็บเฉพาะแถวที่ไม่เข้าเงื่อนไข replace (เช่น พ.ย.–ธ.ค.) แล้วรวมกับแถวใหม่จาก Dev
+        const kept = existingObjs.filter(o => !replaceTargetFn(o));
+        const combined = kept.concat(srcRows);
+        if (dstSh.getLastRow() >= 2) {
+          dstSh.getRange(2, 1, dstSh.getLastRow() - 1, dstLastCol).clearContent();
+        }
+        if (combined.length) {
+          const grid = combined.map(o => dstHdrs.map(h => (o[h] !== undefined && o[h] !== null) ? o[h] : ''));
+          const needRows = 1 + grid.length;
+          if (needRows > dstSh.getMaxRows()) dstSh.insertRowsAfter(dstSh.getMaxRows(), needRows - dstSh.getMaxRows());
+          dstSh.getRange(2, 1, grid.length, dstHdrs.length).setValues(grid);
+        }
+        return srcRows.length;
+      }
+
+      const existKeys = new Set(existingObjs.map(o => dedupeKeyFn(o)));
+      const toAdd = srcRows.filter(o => !existKeys.has(dedupeKeyFn(o)));
+      if (toAdd.length) {
+        const grid = toAdd.map(o => dstHdrs.map(h => (o[h] !== undefined && o[h] !== null) ? o[h] : ''));
+        const startRow = dstSh.getLastRow() + 1;
+        const needRows = startRow + grid.length - 1;
+        if (needRows > dstSh.getMaxRows()) dstSh.insertRowsAfter(dstSh.getMaxRows(), needRows - dstSh.getMaxRows());
+        dstSh.getRange(startRow, 1, grid.length, dstHdrs.length).setValues(grid);
+      }
+      return toAdd.length;
+    };
+
+    const isSepOct = d => {
+      const s = String(d || '').trim();
+      return s.indexOf('2026-09') === 0 || s.indexOf('2026-10') === 0;
+    };
+    const isJanToOct = ym => {
+      const s = String(ym || '').trim();
+      return /^2026-(0[1-9]|10)$/.test(s);
+    };
+
+    const summary = {};
+    summary.holidays = mergeSheet(SHEETS.HOLIDAYS, () => true, null, o => String(o.holiday_date || '').trim());
+    summary.rawScans = mergeSheet('Attendance_Raw_2026', o => isSepOct(o.timestamp), null,
+      o => String(o.employee_id || '') + '|' + String(o.timestamp || ''));
+    summary.daily = mergeSheet(SHEETS.ATTENDANCE_DAILY, o => isSepOct(o.work_date), o => isSepOct(o.work_date), null);
+    summary.leaves = mergeSheet(SHEETS.LEAVE, o => isSepOct(o.start_date), null,
+      o => String(o.request_id || '') || (o.employee_id + '|' + o.start_date + '|' + o.leave_type));
+    summary.ots = mergeSheet(SHEETS.OT, o => isSepOct(o.ot_date), null,
+      o => String(o.request_id || '') || (o.employee_id + '|' + o.ot_date + '|' + o.requested_start));
+    summary.frameFinding = mergeSheet(SHEETS.FRAME_FINDING, o => isSepOct(o.year_month), null,
+      o => String(o.record_id || ''));
+    summary.siteMeasure = mergeSheet(SHEETS.SITE_MEASURE, o => isSepOct(o.year_month), null,
+      o => String(o.record_id || ''));
+    summary.commission = mergeSheet(SHEETS.COMMISSION_MONTHLY, o => isSepOct(o.year_month), o => isSepOct(o.year_month), null);
+    summary.payrollLog = mergeSheet(SHEETS.PAYROLL_MONTHLY_LOG, o => isSepOct(o.year_month), o => isSepOct(o.year_month), null);
+    summary.accounting = mergeSheet(SHEETS.ACCOUNTING_MONTHLY, o => isJanToOct(o.year_month), o => isJanToOct(o.year_month), null);
+
+    SpreadsheetApp.flush();
+    repoClearCache();
+    props.setProperty('MIGRATED_DEV_SEPOCT_V1', '1');
+    repoAppendAuditLog('SYSTEM_MIGRATION', 'MIGRATE_DEV_SEPOCT', 'ALL', '2026-09_2026-10',
+      null, summary, 'ย้ายข้อมูล ก.ย.–ต.ค. 2026 วันหยุด และสรุปบัญชีเงินเดือนจาก Dev เข้า Official เรียบร้อย');
+  });
+}
