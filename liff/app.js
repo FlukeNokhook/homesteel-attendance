@@ -739,13 +739,40 @@ function renderHistory() {
 }
 
 async function cancelMyRequest(kind, requestId, label) {
-  const reason = prompt(`ยืนยันยกเลิก "${label}"?\n(ระบุเหตุผลสั้นๆ หรือเว้นว่างได้)`);
+  const isOt = kind === 'ot';
+  const title = isOt ? 'ยืนยันการยกเลิกคำขอโอที' : 'ยืนยันการยกเลิกใบลา';
+  const desc = isOt
+    ? 'หากยกเลิกแล้ว ระบบจะแจ้งให้หัวหน้าทราบโดยอัตโนมัติครับ'
+    : 'หากยกเลิกแล้ว ระบบจะคืนสิทธิ์วันลาให้และแจ้งหัวหน้าทราบโดยอัตโนมัติครับ';
+  const iconHtml = `
+    <div class="cancel-ico">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 7v6h6"/>
+        <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
+      </svg>
+    </div>
+    <h3 class="sheet-title-center">${esc(title)}</h3>
+    <div class="cancel-target-box">
+      <div class="cancel-target-label">${isOt ? 'รายการโอทีที่จะยกเลิก' : 'รายการลาที่จะยกเลิก'}</div>
+      <div class="cancel-target-val">${esc(label)}</div>
+    </div>
+    <p class="sheet-desc-center">${esc(desc)}</p>
+    <label class="label" for="sheetInput" style="margin-bottom:6px;">เหตุผลการยกเลิก <span class="opt">(ไม่บังคับ)</span></label>`;
+
+  const reason = await sheet({
+    html: iconHtml,
+    input: true,
+    placeholder: isOt ? 'เช่น งานเสร็จเร็วกว่ากำหนด, เลื่อนวันทำโอที' : 'เช่น เปลี่ยนแผนวันหยุด, กดเลือกวันที่ผิด',
+    cancelText: 'ไม่ยกเลิก',
+    confirmText: 'ยืนยันยกเลิก',
+    confirmClass: 'btn-danger'
+  });
   if (reason === null) return;
   try {
     setLoading(true, 'กำลังยกเลิกรายการ...');
-    const action = kind === 'ot' ? 'liff_cancel_ot' : 'liff_cancel_leave';
-    const res = await callApi(action, { request_id: requestId, reason: reason.trim() });
-    if (kind === 'ot') {
+    const action = isOt ? 'liff_cancel_ot' : 'liff_cancel_leave';
+    const res = await callApi(action, { request_id: requestId, reason: String(reason || '').trim() });
+    if (isOt) {
       (DATA.ots || []).forEach(o => { if (o.request_id === requestId) o.status = 'CANCELLED'; });
     } else {
       (DATA.leaves || []).forEach(l => { if (l.request_id === requestId) l.status = 'CANCELLED'; });

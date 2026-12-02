@@ -7,7 +7,7 @@
   <title>HomesteelKK • ลา โอที & เวลาทำงาน</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20261202" />
   <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 </head>
 <body>
@@ -235,12 +235,56 @@
     </div>
   </main>
 
-  <nav id="bottomNav" class="bottom-nav hidden">
-    <button class="active" data-tab="leave"><i>📝</i><span>ขอลา</span></button>
-    <button data-tab="ot"><i>⏰</i><span>ขอโอที</span></button>
-    <button class="hidden" data-tab="attendance"><i>🕒</i><span>เวลา/ลืมสแกน</span></button>
-    <button data-tab="history"><i>📋</i><span>ประวัติ</span></button>
-    <button id="approveNavBtn" class="hidden" data-tab="approve"><i>✅</i><span>อนุมัติ</span><b id="approveBadge" class="nav-badge hidden">0</b></button>
+  <nav id="bottomNav" class="bottom-nav hidden" aria-label="เมนูหลัก">
+    <button class="active" data-tab="leave">
+      <span class="nav-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="17" rx="3"/>
+          <path d="M8 2v4M16 2v4M3 10h18"/>
+          <path d="M9 15l2 2 4-4"/>
+        </svg>
+      </span>
+      <span>ขอลา</span>
+    </button>
+    <button data-tab="ot">
+      <span class="nav-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="13" r="8"/>
+          <path d="M12 9v4l2.5 1.5"/>
+          <path d="M5 3L2 6M22 6l-3-3"/>
+        </svg>
+      </span>
+      <span>ขอโอที</span>
+    </button>
+    <button class="hidden" data-tab="attendance">
+      <span class="nav-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M12 7v5l3 2"/>
+        </svg>
+      </span>
+      <span>เวลา/ลืมสแกน</span>
+    </button>
+    <button data-tab="history">
+      <span class="nav-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+          <rect x="9" y="3" width="6" height="4" rx="1"/>
+          <path d="M9 12h6M9 16h4"/>
+        </svg>
+      </span>
+      <span>ประวัติ</span>
+    </button>
+    <button id="approveNavBtn" class="hidden" data-tab="approve">
+      <span class="nav-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/>
+          <path d="M8.5 12.5l2.3 2.3 4.7-5.1"/>
+        </svg>
+        <b id="approveBadge" class="nav-badge hidden">0</b>
+      </span>
+      <span>อนุมัติ</span>
+    </button>
   </nav>
 
   <div id="sheetRoot"></div>
@@ -254,6 +298,6 @@
   </div>
 
   <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=20261202"></script>
 </body>
 </html>
