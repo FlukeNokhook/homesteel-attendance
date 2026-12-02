@@ -2234,7 +2234,7 @@ function rebuildAccountingMonths(yearMonths, actor) {
 
   const results = [];
   list.forEach(ym => {
-    const syncRes = syncTimeClockToPayroll(ym, actor || 'ADMIN');
+    const syncRes = syncTimeClockToPayrollSheet(ym, actor || 'ADMIN');
     results.push({
       yearMonth: ym,
       calcUpdated: syncRes.calcUpdated || 0,
