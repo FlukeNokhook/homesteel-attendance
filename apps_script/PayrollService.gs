@@ -1991,6 +1991,7 @@ function importLegacyAccountingSummary(year, actor) {
     const incKeys = ['sal_exec_kk', 'sal_exec_ccs', 'sal_prod', 'sal_office', 'sal_intern_prod', 'sal_intern_office', 'ot_prod', 'ot_office', 'ot_intern_prod', 'ot_intern_office', 'comm_prod', 'comm_office', 'comm_intern_prod', 'comm_intern_office', 'other_exec', 'other_prod', 'other_office', 'other_intern_prod', 'rounding_diff'];
     const dedKeys = ['uniform_deposit', 'sso', 'pvd', 'tax', 'deduct_att', 'deduct_damage', 'deduct_goods'];
     acc.total_income = round2(incKeys.reduce((s, k) => s + (Number(acc[k]) || 0), 0));
+    if (acc.total_income <= 0) continue; // ข้ามเดือนที่ยังไม่มีรายได้จริง (เช่น แถวสูตรประกันสังคมค้างไว้ในเดือนอนาคต)
     acc.total_deduct = round2(dedKeys.reduce((s, k) => s + (-Math.abs(Number(acc[k]) || 0)), 0));
     dedKeys.forEach(k => { if (acc[k]) acc[k] = -Math.abs(Number(acc[k])); });
     acc.net_pay = round2(acc.total_income + acc.total_deduct);
@@ -2245,4 +2246,26 @@ function rebuildAccountingMonths(yearMonths, actor) {
   repoAppendAuditLog(actor || 'admin', 'REBUILD_ACCOUNTING_MONTHS', SHEETS.ACCOUNTING_MONTHLY, list.join(','),
     null, { results: results }, 'ลบยอดเดิมและคำนวณสรุปบัญชีเงินเดือนใหม่จากข้อมูลในระบบ');
   return { ok: true, months: list, results: results };
+}
+
+/**
+ * ลบแถวสรุปบัญชีของเดือนที่เลือกออกจากฐานข้อมูล Accounting_Monthly (สำหรับล้างเดือนที่ยังไม่ถึงกำหนดหรือนำเข้าผิด)
+ */
+function deleteAccountingMonths(yearMonths, actor) {
+  const list = (Array.isArray(yearMonths) ? yearMonths : [yearMonths])
+    .map(s => String(s || '').trim())
+    .filter(s => /^\d{4}-\d{2}$/.test(s))
+    .sort();
+  if (!list.length) throw new Error('กรุณาเลือกเดือนที่ต้องการลบครับ');
+
+  ensureAccountingMonthlySheet();
+  const existing = repoReadAll(SHEETS.ACCOUNTING_MONTHLY).rows
+    .filter(r => list.indexOf(String(r.year_month || '').trim()) !== -1)
+    .sort((a, b) => b._rowIndex - a._rowIndex);
+  existing.forEach(r => repoDeleteRow(SHEETS.ACCOUNTING_MONTHLY, r._rowIndex));
+  repoClearCache();
+
+  repoAppendAuditLog(actor || 'admin', 'DELETE_ACCOUNTING_MONTHS', SHEETS.ACCOUNTING_MONTHLY, list.join(','),
+    null, { deletedCount: existing.length }, 'ลบยอดสรุปบัญชีเงินเดือนของเดือนที่เลือกออกจากตาราง');
+  return { ok: true, months: list, deletedCount: existing.length };
 }

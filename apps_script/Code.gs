@@ -411,3 +411,8 @@ function adminRebuildAccountingMonths(adminSecret, yearMonths) {
   verifyAdminSecret(adminSecret);
   return withScriptLock(() => rebuildAccountingMonths(yearMonths, 'ADMIN'));
 }
+
+function adminDeleteAccountingMonths(adminSecret, yearMonths) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => deleteAccountingMonths(yearMonths, 'ADMIN'));
+}
