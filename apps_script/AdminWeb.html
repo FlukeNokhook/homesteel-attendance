@@ -796,8 +796,7 @@
         <div class="card">
           <div class="pay-toolbar">
             <div class="pay-toolbar-group">
-              <button class="btn btn-primary btn-sm" onclick="syncAccountingFromTab()" title="ลบยอดเก่าของเดือนที่เลือก แล้วคำนวณใหม่จากข้อมูลเวลา/ลา/OT/เงินเดือนจริง">📊 คำนวณ & บันทึกยอดเดือนนี้</button>
-              <button class="btn btn-soft-blue btn-sm" onclick="openRebuildAccModal()" title="เลือกหลายเดือน (เช่น ก.ย. + ต.ค.) เพื่อลบยอดเก่าแล้วคำนวณใหม่จากข้อมูลในระบบพร้อมกัน">🔄 ลบ & คำนวณใหม่ (เลือกเดือน)</button>
+              <button class="btn btn-primary btn-sm" onclick="syncAccountingFromTab()" title="คำนวณสรุปบัญชีของเดือนที่เลือกใหม่จากข้อมูลเวลา/ลา/OT/เงินเดือนจริง">📊 คำนวณ & บันทึกยอดเดือนนี้</button>
               <button class="btn btn-ghost btn-sm" onclick="importLegacyAccounting()" title="ดึงยอดเดือนเก่า (เช่น ม.ค.–ส.ค.) ที่เคยทำไว้ในไฟล์เงินเดือนเดิมมาเก็บในระบบ (ทำครั้งเดียว)">📥 นำเข้ายอดเก่าจาก Sheet</button>
               <button class="btn btn-ghost btn-sm" onclick="loadAccountingSummary()">🔄 รีเฟรช</button>
             </div>
@@ -4426,10 +4425,7 @@
           ? `<div class="card-sub" style="margin-top:4px;">อัปเดตล่าสุด: ${esc(d.updatedAt)}${d.updatedBy ? ' โดย ' + esc(d.updatedBy) : ''}</div>`
           : '';
         const rebuildBtn = !isYear
-          ? `<div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button class="btn btn-soft-blue btn-sm" id="accCellRebuildBtn">🔄 คำนวณเดือน ${esc(ymLabel(yearMonthOrYear))} ใหม่จากระบบ</button>
-              ${d.source !== 'EMPTY' ? `<button class="btn btn-soft-red btn-sm" id="accCellDeleteBtn">🗑️ ลบยอดเดือนนี้ออก</button>` : ''}
-            </div>`
+          ? `<button class="btn btn-soft-blue btn-sm" id="accCellRebuildBtn">🔄 คำนวณเดือน ${esc(ymLabel(yearMonthOrYear))} ใหม่จากระบบ</button>`
           : '';
 
         root.innerHTML = `<div class="modal-bg"><div class="modal wide">
@@ -4462,12 +4458,6 @@
             await runRebuildAccountingMonths([yearMonthOrYear]);
           };
         }
-        if ($('accCellDeleteBtn')) {
-          $('accCellDeleteBtn').onclick = async () => {
-            root.innerHTML = '';
-            await runDeleteAccountingMonths([yearMonthOrYear]);
-          };
-        }
       } catch (err) {
         root.innerHTML = `<div class="modal-bg"><div class="modal">
           <h3>เกิดข้อผิดพลาด</h3>
@@ -4490,77 +4480,6 @@
       } catch (err) {
         toast(err.message || 'คำนวณใหม่ไม่สำเร็จ', 'error');
       }
-    }
-
-    async function runDeleteAccountingMonths(ymList) {
-      if (!ymList || !ymList.length) return;
-      const labels = ymList.map(ym => ymLabel(ym)).join(', ');
-      const ok = await modal({
-        title: `ลบยอดสรุปบัญชี (${labels})?`,
-        body: 'ระบบจะลบเฉพาะแถวสรุปบัญชีของเดือนที่เลือกออกจากตาราง (ข้อมูลเวลาเข้างาน/ใบลา/โอทีไม่ได้ถูกลบ และสามารถคำนวณใหม่ได้ตลอดเวลา)',
-        confirmText: '🗑️ ยืนยันลบ',
-        confirmClass: 'btn-danger'
-      });
-      if (!ok) return;
-      try {
-        const res = await call('adminDeleteAccountingMonths', ymList);
-        if (res && res.ok) {
-          toast(`ลบยอดสรุปบัญชีเรียบร้อย (${labels})`, 'success');
-          await loadAccountingSummary();
-        }
-      } catch (err) {
-        toast(err.message || 'ลบไม่สำเร็จ', 'error');
-      }
-    }
-
-    function openRebuildAccModal() {
-      const yr = (ACC_DATA && ACC_DATA.year) || Number(($('monthPicker').value || '').slice(0, 4)) || new Date().getFullYear();
-      const root = $('modalRoot');
-      const nets = (ACC_DATA && ACC_DATA.monthlyNet) || [];
-      const srcs = (ACC_DATA && ACC_DATA.monthSources) || [];
-      const checks = TH_MONTHS_SHORT.map((m, i) => {
-        const mm = i + 1;
-        const ym = `${yr}-${String(mm).padStart(2, '0')}`;
-        const src = srcs[i] || '';
-        const net = Number(nets[i]) || 0;
-        const isNegEmpty = src && net <= 0;
-        const defaultChecked = isNegEmpty ? 'checked' : '';
-        const tag = isNegEmpty ? '⚠️ ติดลบ' : (src === 'AUTO_CALC' ? 'ระบบ' : (src === 'IMPORTED_SHEET' ? 'Excel เดิม' : 'ว่าง'));
-        const borderStyle = isNegEmpty ? 'border-color:#fca5a5; background:#fef2f2;' : 'background:#fff;';
-        return `<label style="display:flex; align-items:center; gap:6px; padding:8px 10px; border:1px solid var(--border); border-radius:10px; cursor:pointer; ${borderStyle}">
-          <input type="checkbox" class="acc-rb-chk" value="${ym}" ${defaultChecked} style="width:16px; height:16px;" />
-          <span style="font-weight:600;">${m}</span>
-          <span class="card-sub" style="font-size:11px; margin-left:auto; ${isNegEmpty ? 'color:#b91c1c; font-weight:700;' : ''}">${tag}</span>
-        </label>`;
-      }).join('');
-
-      root.innerHTML = `<div class="modal-bg"><div class="modal">
-        <h3>🔄 จัดการยอดสรุปบัญชีรายเดือน</h3>
-        <p>เลือกเดือนของปี พ.ศ. ${yr + 543} เพื่อ <b>ลบยอดออก</b> (เช่น เดือนที่ยังไม่ถึงกำหนดหรือติดลบ) หรือ <b>ลบแล้วคำนวณใหม่จากข้อมูลในระบบ</b></p>
-        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:14px;">${checks}</div>
-        <div class="callout" style="font-size:12.5px;"><span>💡</span><div>ระบบจะติ๊กเดือนที่ยอดติดลบให้อัตโนมัติ (ถ้ามี) สามารถกด <b>"🗑️ ลบยอดที่เลือกออก"</b> เพื่อล้างช่องให้ว่าง หรือกด <b>"🔄 ลบ & คำนวณใหม่"</b> เพื่อดึงข้อมูลจริงมาคำนวณครับ</div></div>
-        <div class="modal-actions" style="justify-content:space-between; flex-wrap:wrap;">
-          <button class="btn btn-soft-red" id="rbDelBtn">🗑️ ลบยอดที่เลือกออก</button>
-          <div style="display:flex; gap:8px;">
-            <button class="btn btn-ghost" id="rbCancelBtn">ยกเลิก</button>
-            <button class="btn btn-primary" id="rbGoBtn">🔄 ลบ & คำนวณใหม่</button>
-          </div>
-        </div>
-      </div></div>`;
-      $('rbCancelBtn').onclick = () => { root.innerHTML = ''; };
-      root.querySelector('.modal-bg').onclick = e => { if (e.target.classList.contains('modal-bg')) root.innerHTML = ''; };
-      $('rbDelBtn').onclick = async () => {
-        const picked = Array.from(root.querySelectorAll('.acc-rb-chk:checked')).map(el => el.value);
-        if (!picked.length) { toast('กรุณาเลือกอย่างน้อย 1 เดือนครับ', 'error'); return; }
-        root.innerHTML = '';
-        await runDeleteAccountingMonths(picked);
-      };
-      $('rbGoBtn').onclick = async () => {
-        const picked = Array.from(root.querySelectorAll('.acc-rb-chk:checked')).map(el => el.value);
-        if (!picked.length) { toast('กรุณาเลือกอย่างน้อย 1 เดือนครับ', 'error'); return; }
-        root.innerHTML = '';
-        await runRebuildAccountingMonths(picked);
-      };
     }
 
     async function syncAccountingFromTab() {
