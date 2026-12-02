@@ -345,6 +345,11 @@
     .acc-tbl tr.acc-row-count td { background: #fefce8; font-weight: 600; }
     .acc-tbl tr.acc-row-count td:first-child { background: #fefce8; }
     .acc-tbl tr.acc-row-section td { background: #f8fafc; font-weight: 700; color: #334155; }
+    .acc-cell-click { cursor: pointer; transition: background .12s, color .12s; }
+    .acc-cell-click:hover { background: #dbeafe !important; color: #1d4ed8 !important; text-decoration: underline; }
+    .acc-src-tag { display: inline-block; font-size: 9.5px; font-weight: 600; margin-top: 2px; padding: 1px 6px; border-radius: 99px; line-height: 1.3; }
+    .acc-src-auto { background: #dcfce7; color: #15803d; }
+    .acc-src-legacy { background: #fef3c7; color: #92400e; }
   </style>
 </head>
 <body>
@@ -791,7 +796,8 @@
         <div class="card">
           <div class="pay-toolbar">
             <div class="pay-toolbar-group">
-              <button class="btn btn-primary btn-sm" onclick="syncAccountingFromTab()" title="คำนวณสรุปบัญชีของเดือนที่เลือกจากข้อมูลเงินเดือน (Calculation) แล้วบันทึกลงฐานข้อมูลอัตโนมัติ">📊 คำนวณ & บันทึกยอดเดือนนี้</button>
+              <button class="btn btn-primary btn-sm" onclick="syncAccountingFromTab()" title="ลบยอดเก่าของเดือนที่เลือก แล้วคำนวณใหม่จากข้อมูลเวลา/ลา/OT/เงินเดือนจริง">📊 คำนวณ & บันทึกยอดเดือนนี้</button>
+              <button class="btn btn-soft-blue btn-sm" onclick="openRebuildAccModal()" title="เลือกหลายเดือน (เช่น ก.ย. + ต.ค.) เพื่อลบยอดเก่าแล้วคำนวณใหม่จากข้อมูลในระบบพร้อมกัน">🔄 ลบ & คำนวณใหม่ (เลือกเดือน)</button>
               <button class="btn btn-ghost btn-sm" onclick="importLegacyAccounting()" title="ดึงยอดเดือนเก่า (เช่น ม.ค.–ส.ค.) ที่เคยทำไว้ในไฟล์เงินเดือนเดิมมาเก็บในระบบ (ทำครั้งเดียว)">📥 นำเข้ายอดเก่าจาก Sheet</button>
               <button class="btn btn-ghost btn-sm" onclick="loadAccountingSummary()">🔄 รีเฟรช</button>
             </div>
@@ -801,7 +807,7 @@
             </div>
           </div>
           <div style="font-size:12px; color:var(--text-2); background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:7px 11px; margin-bottom:12px;">
-            ℹ️ ระบบเก็บยอดสรุปบัญชีแยกตามปี/เดือนอัตโนมัติใน <b>Factory_Payroll_DB → Accounting_Monthly</b> ทุกครั้งที่ส่งเวลาเข้าคำนวณเงินเดือนหรือปิดล็อกงวด (ไม่ต้องทำแท็บสรุปบัญชีด้วยมือใน Excel อีกต่อไป)
+            ℹ️ ระบบเก็บยอดสรุปบัญชีแยกตามปี/เดือนอัตโนมัติใน <b>Factory_Payroll_DB → Accounting_Monthly</b> • <b>💡 คลิกที่ตัวเลขช่องใดก็ได้ในตาราง</b> เพื่อดูรายละเอียดที่มาของยอดแยกรายบุคคลครับ
           </div>
           <div id="accStats" class="stats stats-row-5" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:16px;"></div>
           <div style="margin-bottom:16px;">
@@ -4308,7 +4314,15 @@
         return;
       }
 
-      const thMonths = TH_MONTHS_SHORT.map((m, i) => `<th class="num ${i === selIdx ? 'acc-sel-col' : ''}" style="cursor:pointer;" onclick="selectAccMonth(${i + 1})">${m}</th>`).join('');
+      const yr = data.year || 2026;
+      const srcs = data.monthSources || [];
+      const thMonths = TH_MONTHS_SHORT.map((m, i) => {
+        const src = srcs[i] || '';
+        const srcTag = src === 'AUTO_CALC'
+          ? '<br><span class="acc-src-tag acc-src-auto">ระบบ</span>'
+          : (src === 'IMPORTED_SHEET' ? '<br><span class="acc-src-tag acc-src-legacy">Excel เดิม</span>' : '');
+        return `<th class="num ${i === selIdx ? 'acc-sel-col' : ''}" style="cursor:pointer;" onclick="selectAccMonth(${i + 1})">${m}${srcTag}</th>`;
+      }).join('');
       const bodyRows = rows.map(r => {
         const rowCls = r.kind === 'summary' ? 'acc-row-summary'
           : r.kind === 'deduct' ? 'acc-row-deduct'
@@ -4316,10 +4330,13 @@
           : r.kind === 'section' ? 'acc-row-section' : '';
         const tds = (r.months || []).map((v, i) => {
           const disp = r.kind === 'section' ? '' : (r.kind === 'count' ? (v > 0 ? String(Math.round(v)) : '-') : fmtMoney(v));
-          return `<td class="num mono ${i === selIdx ? 'acc-sel-col' : ''}">${esc(disp)}</td>`;
+          if (r.kind === 'section') return `<td class="num mono ${i === selIdx ? 'acc-sel-col' : ''}"></td>`;
+          const ymCell = `${yr}-${String(i + 1).padStart(2, '0')}`;
+          return `<td class="num mono acc-cell-click ${i === selIdx ? 'acc-sel-col' : ''}" title="คลิกเพื่อดูที่มาของยอดนี้" onclick="openAccCellModal('${ymCell}','${esc(r.key)}')">${esc(disp)}</td>`;
         }).join('');
         const totDisp = r.kind === 'section' ? '' : (r.kind === 'count' ? (r.total > 0 ? `เฉลี่ย ${r.total}` : '-') : fmtMoney(r.total));
-        return `<tr class="${rowCls}"><td>${esc(r.label)}</td>${tds}<td class="num mono acc-tot-col">${esc(totDisp)}</td></tr>`;
+        const totClick = r.kind === 'section' ? '' : ` title="คลิกเพื่อดูสรุปรายเดือนทั้งปี" onclick="openAccCellModal('YEAR:${yr}','${esc(r.key)}')"`;
+        return `<tr class="${rowCls}"><td>${esc(r.label)}</td>${tds}<td class="num mono acc-tot-col ${r.kind === 'section' ? '' : 'acc-cell-click'}"${totClick}>${esc(totDisp)}</td></tr>`;
       }).join('');
 
       $('accTableWrap').innerHTML = `<div class="table-wrap" style="overflow:auto; max-height:68vh;">
@@ -4330,23 +4347,188 @@
       </div>`;
     }
 
+    async function openAccCellModal(yearMonthOrYear, rowKey) {
+      const root = $('modalRoot');
+      const isYear = String(yearMonthOrYear || '').indexOf('YEAR:') === 0;
+      const periodLabel = isYear
+        ? `รวมทั้งปี พ.ศ. ${Number(yearMonthOrYear.slice(5)) + 543}`
+        : ymLabel(yearMonthOrYear);
+      root.innerHTML = `<div class="modal-bg"><div class="modal wide">
+        <h3>🔎 กำลังโหลดที่มาของข้อมูล...</h3>
+        <p>${esc(periodLabel)}</p>
+        <div class="empty"><i>⏳</i>กำลังดึงรายละเอียด...</div>
+      </div></div>`;
+
+      try {
+        const d = await call('adminGetAccountingCellDetail', yearMonthOrYear, rowKey);
+        const valText = d.rowKind === 'count'
+          ? (isYear ? `เฉลี่ย ${d.value} คน` : `${Math.round(d.value)} คน`)
+          : `${Number(d.value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} บาท`;
+
+        const srcBadge = d.source === 'AUTO_CALC'
+          ? `<span class="badge ok">🤖 คำนวณอัตโนมัติจากระบบ</span>`
+          : (d.source === 'IMPORTED_SHEET'
+            ? `<span class="badge warn">📥 นำเข้าจาก Sheet เดิม (Excel)</span>`
+            : (d.source === 'YEAR_TOTAL'
+              ? `<span class="badge info">📅 สรุปรายเดือนทั้งปี</span>`
+              : `<span class="badge muted">⚪ ยังไม่มีข้อมูล</span>`));
+
+        let bodyHtml = '';
+        if (d.items && d.items.length) {
+          const rowsHtml = d.items.map((it, idx) => {
+            const amtText = d.rowKind === 'count' && !isYear
+              ? '1 คน'
+              : (d.rowKind === 'count' && isYear ? `${Math.round(it.amount)} คน` : Number(it.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+            const amtColor = Number(it.amount) < 0 ? 'color:#b91c1c;' : (Number(it.amount) > 0 && d.rowKind !== 'count' ? 'color:#065f46;' : '');
+            const nameDisp = isYear
+              ? `<b>${esc(it.name)}</b>`
+              : `<b>${esc(it.name)}</b>${it.nickname && it.nickname !== it.name ? ` <span class="card-sub">(${esc(it.nickname)})</span>` : ''}<div class="card-sub mono" style="font-size:11px;">รหัส ${esc(it.code)}</div>`;
+            return `<tr>
+              <td class="num" style="width:36px;">${idx + 1}</td>
+              <td>${nameDisp}</td>
+              <td><span class="badge muted" style="font-size:11px;">${esc(it.group || '-')}</span></td>
+              <td style="font-size:12.5px; color:var(--text-2);">${esc(it.detail || '-')}</td>
+              <td class="num mono" style="font-weight:700; ${amtColor}">${esc(amtText)}</td>
+            </tr>`;
+          }).join('');
+          bodyHtml = `<div class="table-wrap" style="max-height:50vh; overflow:auto; margin-top:10px;">
+            <table class="tbl">
+              <thead><tr>
+                <th class="num">#</th>
+                <th>${isYear ? 'เดือน' : 'พนักงาน'}</th>
+                <th>${isYear ? 'แหล่งที่มา' : 'กลุ่ม / แผนก'}</th>
+                <th>รายละเอียดที่มา</th>
+                <th class="num">${d.rowKind === 'count' ? 'จำนวน' : 'จำนวนเงิน (บาท)'}</th>
+              </tr></thead>
+              <tbody>${rowsHtml}</tbody>
+              <tfoot><tr style="background:#f8fafc; font-weight:700;">
+                <td colspan="4" style="text-align:right;">รวมทั้งหมด (${d.items.length} รายการ)</td>
+                <td class="num mono" style="color:var(--brand);">${esc(valText)}</td>
+              </tr></tfoot>
+            </table>
+          </div>`;
+        } else if (d.source === 'IMPORTED_SHEET') {
+          bodyHtml = `<div class="callout warn" style="margin-top:12px;"><span>📥</span><div>
+            <b>ยอดนี้นำเข้าจากไฟล์ Excel / Google Sheet เดิม</b> (แท็บ "สรุปบัญชีเงินเดือน")<br>
+            จึงยังไม่มีรายละเอียดแยกรายบุคคลในฐานข้อมูลครับ หากเดือนนี้มีข้อมูลเวลาเข้างาน/เงินเดือนในระบบแล้ว สามารถกดปุ่ม <b>"🔄 ลบยอดเดิม & คำนวณเดือนนี้ใหม่"</b> ด้านล่างเพื่อให้ระบบคำนวณใหม่พร้อมเก็บที่มาแยกรายคนได้เลยครับ
+          </div></div>`;
+        } else if (d.source === 'AUTO_CALC' && !d.hasBreakdown) {
+          bodyHtml = `<div class="callout" style="margin-top:12px;"><span>ℹ️</span><div>
+            เดือนนี้ถูกคำนวณไว้ก่อนระบบจะเริ่มบันทึกรายละเอียดรายบุคคล กดปุ่ม <b>"🔄 คำนวณเดือนนี้ใหม่"</b> ด้านล่าง 1 ครั้ง ระบบจะสร้างรายละเอียดที่มาครบทุกช่องให้ทันทีครับ
+          </div></div>`;
+        } else if (d.source === 'AUTO_CALC' && d.value === 0) {
+          bodyHtml = `<div class="empty" style="margin-top:10px;"><i>✅</i>ไม่มีรายการในหมวดนี้สำหรับเดือน ${esc(periodLabel)} (ยอด 0.00 บาท)</div>`;
+        } else {
+          bodyHtml = `<div class="empty" style="margin-top:10px;"><i>📭</i>ยังไม่มีข้อมูลสรุปบัญชีของ ${esc(periodLabel)} ครับ</div>`;
+        }
+
+        const metaLine = (!isYear && d.updatedAt)
+          ? `<div class="card-sub" style="margin-top:4px;">อัปเดตล่าสุด: ${esc(d.updatedAt)}${d.updatedBy ? ' โดย ' + esc(d.updatedBy) : ''}</div>`
+          : '';
+        const rebuildBtn = !isYear
+          ? `<button class="btn btn-soft-blue btn-sm" id="accCellRebuildBtn">🔄 คำนวณเดือน ${esc(ymLabel(yearMonthOrYear))} ใหม่จากระบบ</button>`
+          : '';
+
+        root.innerHTML = `<div class="modal-bg"><div class="modal wide">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+            <div>
+              <h3 style="margin:0 0 4px;">${esc(d.rowLabel)}</h3>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <span style="font-weight:600; color:var(--text-2);">📅 ${esc(periodLabel)}</span>
+                ${srcBadge}
+              </div>
+              ${metaLine}
+            </div>
+            <div style="text-align:right; background:#f8fafc; border:1px solid var(--border); border-radius:12px; padding:8px 14px;">
+              <div class="card-sub" style="font-size:11px;">ยอดรวมช่องนี้</div>
+              <div class="mono" style="font-size:20px; font-weight:700; color:${Number(d.value) < 0 ? '#b91c1c' : '#1e3a8a'};">${esc(valText)}</div>
+            </div>
+          </div>
+          ${bodyHtml}
+          <div class="modal-actions" style="justify-content:space-between;">
+            <div>${rebuildBtn}</div>
+            <button class="btn btn-primary" id="accCellCloseBtn">ปิด</button>
+          </div>
+        </div></div>`;
+
+        $('accCellCloseBtn').onclick = () => { root.innerHTML = ''; };
+        root.querySelector('.modal-bg').onclick = e => { if (e.target.classList.contains('modal-bg')) root.innerHTML = ''; };
+        if ($('accCellRebuildBtn')) {
+          $('accCellRebuildBtn').onclick = async () => {
+            root.innerHTML = '';
+            await runRebuildAccountingMonths([yearMonthOrYear]);
+          };
+        }
+      } catch (err) {
+        root.innerHTML = `<div class="modal-bg"><div class="modal">
+          <h3>เกิดข้อผิดพลาด</h3>
+          <p>${esc(err.message)}</p>
+          <div class="modal-actions"><button class="btn btn-primary" onclick="$('modalRoot').innerHTML=''">ปิด</button></div>
+        </div></div>`;
+      }
+    }
+
+    async function runRebuildAccountingMonths(ymList) {
+      if (!ymList || !ymList.length) return;
+      const labels = ymList.map(ym => ymLabel(ym)).join(', ');
+      toast(`กำลังลบยอดเดิมและคำนวณใหม่ (${labels})... กรุณารอสักครู่`, 'info');
+      try {
+        const res = await call('adminRebuildAccountingMonths', ymList);
+        if (res && res.ok) {
+          toast(`คำนวณและบันทึกสรุปบัญชีใหม่เรียบร้อย (${labels})`, 'success');
+          await loadAccountingSummary();
+        }
+      } catch (err) {
+        toast(err.message || 'คำนวณใหม่ไม่สำเร็จ', 'error');
+      }
+    }
+
+    function openRebuildAccModal() {
+      const yr = (ACC_DATA && ACC_DATA.year) || Number(($('monthPicker').value || '').slice(0, 4)) || new Date().getFullYear();
+      const root = $('modalRoot');
+      const curSelM = Number(($('monthPicker').value || '').slice(5, 7)) || 0;
+      const checks = TH_MONTHS_SHORT.map((m, i) => {
+        const mm = i + 1;
+        const ym = `${yr}-${String(mm).padStart(2, '0')}`;
+        const defaultChecked = (mm === 9 || mm === 10) ? 'checked' : (curSelM === mm && mm !== 9 && mm !== 10 ? '' : '');
+        const src = ((ACC_DATA && ACC_DATA.monthSources) || [])[i] || '';
+        const tag = src === 'AUTO_CALC' ? 'ระบบ' : (src === 'IMPORTED_SHEET' ? 'Excel เดิม' : 'ว่าง');
+        return `<label style="display:flex; align-items:center; gap:6px; padding:8px 10px; border:1px solid var(--border); border-radius:10px; cursor:pointer; background:#fff;">
+          <input type="checkbox" class="acc-rb-chk" value="${ym}" ${defaultChecked} style="width:16px; height:16px;" />
+          <span style="font-weight:600;">${m}</span>
+          <span class="card-sub" style="font-size:11px; margin-left:auto;">${tag}</span>
+        </label>`;
+      }).join('');
+
+      root.innerHTML = `<div class="modal-bg"><div class="modal">
+        <h3>🔄 ลบยอดเดิม & คำนวณสรุปบัญชีใหม่</h3>
+        <p>เลือกเดือนของปี พ.ศ. ${yr + 543} ที่ต้องการลบยอดเก่าในตารางออก แล้วคำนวณใหม่จากข้อมูลเวลาเข้างาน ขาด ลา มาสาย OT และเงินเดือนที่มีในระบบ (พร้อมเก็บรายละเอียดที่มาทุกช่อง)</p>
+        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:14px;">${checks}</div>
+        <div class="callout" style="font-size:12.5px;"><span>💡</span><div>ระบบจะคำนวณทีละเดือนเรียงตามลำดับ (ใช้เวลาประมาณ 5–8 วินาทีต่อเดือน) และคงเดือนล่าสุดที่เลือกไว้ในหน้าเงินเดือนครับ</div></div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" id="rbCancelBtn">ยกเลิก</button>
+          <button class="btn btn-primary" id="rbGoBtn">🔄 ลบ & คำนวณใหม่เลย</button>
+        </div>
+      </div></div>`;
+      $('rbCancelBtn').onclick = () => { root.innerHTML = ''; };
+      root.querySelector('.modal-bg').onclick = e => { if (e.target.classList.contains('modal-bg')) root.innerHTML = ''; };
+      $('rbGoBtn').onclick = async () => {
+        const picked = Array.from(root.querySelectorAll('.acc-rb-chk:checked')).map(el => el.value);
+        if (!picked.length) { toast('กรุณาเลือกอย่างน้อย 1 เดือนครับ', 'error'); return; }
+        root.innerHTML = '';
+        await runRebuildAccountingMonths(picked);
+      };
+    }
+
     async function syncAccountingFromTab() {
       const ym = $('monthPicker').value;
       const ok = await modal({
-        title: `บันทึกสรุปบัญชีเดือน ${ymLabel(ym)}?`,
-        body: 'ระบบจะดึงยอดจากหน้าเงินเดือน (Calculation) ของงวดนี้ไปอัปเดตลงคอลัมน์เดือนนี้ในชีต "สรุปบัญชีเงินเดือน" และรีเฟรชตารางทันทีครับ',
-        confirmText: '📊 อัปเดตเลย'
+        title: `คำนวณ & บันทึกสรุปบัญชีเดือน ${ymLabel(ym)}?`,
+        body: 'ระบบจะลบยอดเดิมของเดือนนี้ (ถ้ามี) แล้วดึงข้อมูลเวลาเข้างาน ขาด ลา มาสาย OT และค่าพิเศษของเดือนนี้มาคำนวณใหม่พร้อมเก็บรายละเอียดที่มาของทุกช่องครับ',
+        confirmText: '📊 คำนวณ & บันทึกเลย'
       });
       if (!ok) return;
-      try {
-        const res = await call('adminSyncAccountingSummary', ym);
-        if (res && res.ok) {
-          toast(`อัปเดตสรุปบัญชีเดือน ${ymLabel(ym)} เรียบร้อย (${res.updatedRows} รายการ)`, 'success');
-          loadAccountingSummary();
-        } else {
-          toast((res && res.message) || 'อัปเดตไม่สำเร็จ', 'error');
-        }
-      } catch (err) { toast(err.message, 'error'); }
+      await runRebuildAccountingMonths([ym]);
     }
 
     function buildAccountingExportHtml(data) {

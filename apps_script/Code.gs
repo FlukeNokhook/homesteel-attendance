@@ -401,3 +401,13 @@ function adminImportLegacyAccounting(adminSecret, year) {
   verifyAdminSecret(adminSecret);
   return withScriptLock(() => importLegacyAccountingSummary(year, 'ADMIN'));
 }
+
+function adminGetAccountingCellDetail(adminSecret, yearMonthOrYear, rowKey) {
+  verifyAdminSecret(adminSecret);
+  return getAccountingCellDetail(yearMonthOrYear, rowKey);
+}
+
+function adminRebuildAccountingMonths(adminSecret, yearMonths) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => rebuildAccountingMonths(yearMonths, 'ADMIN'));
+}

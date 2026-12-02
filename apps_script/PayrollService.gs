@@ -1550,7 +1550,7 @@ const ACCOUNTING_HEADERS = [
   'uniform_deposit', 'sso', 'pvd', 'tax',
   'deduct_att', 'deduct_damage', 'deduct_goods',
   'total_income', 'total_deduct', 'net_pay', 'emp_count',
-  'source', 'updated_at', 'updated_by'
+  'source', 'updated_at', 'updated_by', 'breakdown_json'
 ];
 
 const ACCOUNTING_ROWS_DEF = [
@@ -1612,10 +1612,17 @@ function ensureAccountingMonthlySheet() {
   return sh;
 }
 
-function saveAccountingMonthlyRow(yearMonth, accObj, source, actor) {
+function saveAccountingMonthlyRow(yearMonth, accObj, source, actor, breakdownObj) {
   ensureAccountingMonthlySheet();
   const { rows } = repoReadAll(SHEETS.ACCOUNTING_MONTHLY);
   const hit = rows.find(r => String(r.year_month || '').trim() === yearMonth);
+  let breakdownStr = '';
+  if (breakdownObj) {
+    try {
+      const s = JSON.stringify(breakdownObj);
+      breakdownStr = s.length <= 48000 ? s : '';
+    } catch (e) { breakdownStr = ''; }
+  }
   const rec = {
     year_month: yearMonth,
     sal_exec_kk: round2(accObj.sal_exec_kk || 0),
@@ -1650,7 +1657,8 @@ function saveAccountingMonthlyRow(yearMonth, accObj, source, actor) {
     emp_count: Math.round(Number(accObj.emp_count) || 0),
     source: source || 'AUTO_CALC',
     updated_at: nowStr(),
-    updated_by: actor || 'ADMIN'
+    updated_by: actor || 'ADMIN',
+    breakdown_json: breakdownStr
   };
   if (hit) repoUpdateRow(SHEETS.ACCOUNTING_MONTHLY, hit._rowIndex, rec);
   else repoAppendRow(SHEETS.ACCOUNTING_MONTHLY, rec);
@@ -1687,6 +1695,23 @@ function updateMonthlyAccountingSummary(yearMonth, actor) {
     emp_count: emps.length
   };
 
+  const byKey = {};
+  const empSummaries = [];
+  const pushItem = (key, empObj, amount, detail) => {
+    const v = round2(amount);
+    if (v === 0) return;
+    if (!byKey[key]) byKey[key] = [];
+    byKey[key].push({
+      code: empObj.code,
+      name: empObj.name,
+      nickname: empObj.nickname,
+      group: empObj.group,
+      amount: v,
+      detail: detail || ''
+    });
+  };
+  const fmtN = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
   emps.forEach(e => {
     const meta = empMetaByCode[normEmpCode(e.code)] || {};
     const dept = String(meta.department || e.position || '');
@@ -1703,37 +1728,76 @@ function updateMonthlyAccountingSummary(yearMonth, actor) {
       if (mDiff <= 3) isIntern = true;
     }
 
+    const groupLabel = isExec ? (isCcs ? 'บริหาร CCS' : 'บริหาร KK')
+      : isOffice ? (isIntern ? 'ฝึกงาน-ออฟฟิศ' : 'ออฟฟิศ')
+      : (isIntern ? 'ฝึกงาน-ทีมผลิต' : 'ทีมผลิต');
+
+    const empInfo = {
+      code: String(e.code || ''),
+      name: String(e.name || ''),
+      nickname: String(e.nickname || ''),
+      group: groupLabel
+    };
+
     const baseSal = Number(e.base_salary) || 0;
     const otBaht = Number(e.ot_baht) || 0;
-    const commDil = (Number(e.commission) || 0) + (Number(e.measurement) || 0) + (Number(e.frame_bonus) || 0) + (Number(e.diligence) || 0);
-    const otherInc = (Number(e.position_allowance) || 0) + (Number(e.phone_allowance) || 0);
+    const vComm = Number(e.commission) || 0;
+    const vMeas = Number(e.measurement) || 0;
+    const vFrame = Number(e.frame_bonus) || 0;
+    const vDil = Number(e.diligence) || 0;
+    const commDil = vComm + vMeas + vFrame + vDil;
+    const vPos = Number(e.position_allowance) || 0;
+    const vPhone = Number(e.phone_allowance) || 0;
+    const otherInc = vPos + vPhone;
+
+    const otParts = [];
+    if (Number(e.ot15_hours) > 0) otParts.push('OT 1.5x ' + e.ot15_hours + ' ชม.');
+    if (Number(e.ot2_hours) > 0) otParts.push('OT 2x ' + e.ot2_hours + ' ชม.');
+    if (Number(e.ot3_hours) > 0) otParts.push('OT 3x ' + e.ot3_hours + ' ชม.');
+    const otDetail = otParts.join(', ') || 'ค่าล่วงเวลา';
+
+    const commParts = [];
+    if (vComm) commParts.push('ค่าคอม ' + fmtN(vComm));
+    if (vMeas) commParts.push('วัดหน้างาน ' + fmtN(vMeas));
+    if (vFrame) commParts.push('หาโครง ' + fmtN(vFrame));
+    if (vDil) commParts.push('เบี้ยขยัน ' + fmtN(vDil));
+    const commDetail = commParts.join(' + ');
+
+    const otherParts = [];
+    if (vPos) otherParts.push('ประจำตำแหน่ง ' + fmtN(vPos));
+    if (vPhone) otherParts.push('มือถือ/พิเศษ ' + fmtN(vPhone));
+    const otherDetail = otherParts.join(' + ');
+
+    const salDetail = (Number(e.work_days) > 0 ? ('มาทำงาน ' + e.work_days + ' วัน') : 'ฐานเงินเดือน') +
+      (Number(e.leave_hours) > 0 ? (' • ลา ' + e.leave_hours + ' ชม.') : '');
 
     if (isExec) {
-      if (isCcs) acc.sal_exec_ccs += baseSal;
-      else acc.sal_exec_kk += baseSal;
+      if (isCcs) { acc.sal_exec_ccs += baseSal; pushItem('sal_exec_ccs', empInfo, baseSal, salDetail); }
+      else { acc.sal_exec_kk += baseSal; pushItem('sal_exec_kk', empInfo, baseSal, salDetail); }
       acc.other_exec += otherInc;
+      pushItem('other_exec', empInfo, otherInc, otherDetail);
     } else if (isOffice) {
       if (isIntern) {
-        acc.sal_intern_office += baseSal;
-        acc.ot_intern_office += otBaht;
-        acc.comm_intern_office += commDil;
+        acc.sal_intern_office += baseSal; pushItem('sal_intern_office', empInfo, baseSal, salDetail);
+        acc.ot_intern_office += otBaht; pushItem('ot_intern_office', empInfo, otBaht, otDetail);
+        acc.comm_intern_office += commDil; pushItem('comm_intern_office', empInfo, commDil, commDetail);
       } else {
-        acc.sal_office += baseSal;
-        acc.ot_office += otBaht;
-        acc.comm_office += commDil;
-        acc.other_office += otherInc;
+        acc.sal_office += baseSal; pushItem('sal_office', empInfo, baseSal, salDetail);
+        acc.ot_office += otBaht; pushItem('ot_office', empInfo, otBaht, otDetail);
+        acc.comm_office += commDil; pushItem('comm_office', empInfo, commDil, commDetail);
+        acc.other_office += otherInc; pushItem('other_office', empInfo, otherInc, otherDetail);
       }
     } else {
       if (isIntern) {
-        acc.sal_intern_prod += baseSal;
-        acc.ot_intern_prod += otBaht;
-        acc.comm_intern_prod += commDil;
-        acc.other_intern_prod += otherInc;
+        acc.sal_intern_prod += baseSal; pushItem('sal_intern_prod', empInfo, baseSal, salDetail);
+        acc.ot_intern_prod += otBaht; pushItem('ot_intern_prod', empInfo, otBaht, otDetail);
+        acc.comm_intern_prod += commDil; pushItem('comm_intern_prod', empInfo, commDil, commDetail);
+        acc.other_intern_prod += otherInc; pushItem('other_intern_prod', empInfo, otherInc, otherDetail);
       } else {
-        acc.sal_prod += baseSal;
-        acc.ot_prod += otBaht;
-        acc.comm_prod += commDil;
-        acc.other_prod += otherInc;
+        acc.sal_prod += baseSal; pushItem('sal_prod', empInfo, baseSal, salDetail);
+        acc.ot_prod += otBaht; pushItem('ot_prod', empInfo, otBaht, otDetail);
+        acc.comm_prod += commDil; pushItem('comm_prod', empInfo, commDil, commDetail);
+        acc.other_prod += otherInc; pushItem('other_prod', empInfo, otherInc, otherDetail);
       }
     }
 
@@ -1741,23 +1805,45 @@ function updateMonthlyAccountingSummary(yearMonth, actor) {
     const dSso = Math.abs(Number(e.sso) || 0);
     const dPvd = Math.abs(Number(e.deduct_pvd) || 0);
     const dTax = Math.abs(Number(e.tax) || 0);
-    const dAtt = Math.abs(Number(e.deduct_absent) || 0) + Math.abs(Number(e.deduct_late) || 0) + Math.abs(Number(e.deduct_other) || 0) + Math.abs(Number(e.deduct_forbid_absent) || 0);
+    const dAbs = Math.abs(Number(e.deduct_absent) || 0);
+    const dLate = Math.abs(Number(e.deduct_late) || 0);
+    const dOther = Math.abs(Number(e.deduct_other) || 0);
+    const dForbid = Math.abs(Number(e.deduct_forbid_absent) || 0);
+    const dAtt = dAbs + dLate + dOther + dForbid;
     const dDmg = Math.abs(Number(e.deduct_damage) || 0);
     const dGds = Math.abs(Number(e.deduct_goods) || 0);
 
-    acc.uniform_deposit -= dUni;
-    acc.sso -= dSso;
-    acc.pvd -= dPvd;
-    acc.tax -= dTax;
-    acc.deduct_att -= dAtt;
-    acc.deduct_damage -= dDmg;
-    acc.deduct_goods -= dGds;
+    const attParts = [];
+    if (dAbs) attParts.push('ขาด ' + (e.absent_hours || 0) + ' ชม. (-' + fmtN(dAbs) + ')');
+    if (dLate) attParts.push('สาย ' + (e.late_min || 0) + ' น. (-' + fmtN(dLate) + ')');
+    if (dOther) attParts.push('อื่นๆ/ลืมสแกน (-' + fmtN(dOther) + ')');
+    if (dForbid) attParts.push('ขาดวันห้ามหยุด (-' + fmtN(dForbid) + ')');
+
+    acc.uniform_deposit -= dUni; pushItem('uniform_deposit', empInfo, -dUni, 'มัดจำชุดยูนิฟอร์ม');
+    acc.sso -= dSso; pushItem('sso', empInfo, -dSso, 'ประกันสังคม 5%');
+    acc.pvd -= dPvd; pushItem('pvd', empInfo, -dPvd, 'กองทุนสำรองเลี้ยงชีพ');
+    acc.tax -= dTax; pushItem('tax', empInfo, -dTax, 'ภาษีหัก ณ ที่จ่าย');
+    acc.deduct_att -= dAtt; pushItem('deduct_att', empInfo, -dAtt, attParts.join(' • '));
+    acc.deduct_damage -= dDmg; pushItem('deduct_damage', empInfo, -dDmg, 'หักค่าเสียหายจากการทำงาน');
+    acc.deduct_goods -= dGds; pushItem('deduct_goods', empInfo, -dGds, 'หักค่าสินค้า');
 
     const empIncome = baseSal + otBaht + commDil + otherInc;
     const empDeduct = dUni + dSso + dPvd + dTax + dAtt + dDmg + dGds;
     const empNet = Number(e.net_pay) || 0;
-    acc.rounding_diff += (empNet - (empIncome - empDeduct));
+    const rDiff = round2(empNet - (empIncome - empDeduct));
+    acc.rounding_diff += rDiff;
+    pushItem('rounding_diff', empInfo, rDiff, 'ปัดเศษจ่ายจริง');
     acc.net_pay += empNet;
+
+    empSummaries.push({
+      code: empInfo.code,
+      name: empInfo.name,
+      nickname: empInfo.nickname,
+      group: empInfo.group,
+      income: round2(empIncome + rDiff),
+      deduct: round2(-empDeduct),
+      net: round2(empNet)
+    });
   });
 
   acc.total_income = round2(
@@ -1771,8 +1857,8 @@ function updateMonthlyAccountingSummary(yearMonth, actor) {
   );
   acc.net_pay = round2(acc.net_pay);
 
-  // 1. บันทึกลงฐานข้อมูลหลัก Accounting_Monthly (Factory_Payroll_DB)
-  saveAccountingMonthlyRow(ym, acc, 'AUTO_CALC', actor || 'ADMIN');
+  // 1. บันทึกลงฐานข้อมูลหลัก Accounting_Monthly (Factory_Payroll_DB) พร้อมรายละเอียดที่มาของแต่ละช่อง
+  saveAccountingMonthlyRow(ym, acc, 'AUTO_CALC', actor || 'ADMIN', { byKey: byKey, employees: empSummaries });
 
   // 2. สำเนาลงแท็บเก่า "สรุปบัญชีเงินเดือน" ใน HomesteelKK_Salary ด้วย (ถ้ายังมีแท็บนั้นอยู่)
   try {
@@ -1946,6 +2032,8 @@ function getAccountingSummaryData(yearMonth) {
   const monthlyNet = Array(12).fill(0);
   const monthlyEmp = Array(12).fill(0);
   const monthSources = Array(12).fill('');
+  const monthUpdatedAt = Array(12).fill('');
+  const monthHasBreakdown = Array(12).fill(false);
 
   for (let m = 0; m < 12; m++) {
     const rec = byMonth[m];
@@ -1955,6 +2043,8 @@ function getAccountingSummaryData(yearMonth) {
     monthlyNet[m] = round2(Number(rec.net_pay) || 0);
     monthlyEmp[m] = Math.round(Number(rec.emp_count) || 0);
     monthSources[m] = String(rec.source || '');
+    monthUpdatedAt[m] = String(rec.updated_at || '');
+    monthHasBreakdown[m] = Boolean(rec.breakdown_json && String(rec.breakdown_json).trim().length > 2);
   }
 
   const rows = ACCOUNTING_ROWS_DEF.map(def => {
@@ -1987,10 +2077,172 @@ function getAccountingSummaryData(yearMonth) {
     availableYears: Array.from(yearsSet).sort((a, b) => b - a),
     hasAnyMonth: hasAnyMonth,
     monthSources: monthSources,
+    monthUpdatedAt: monthUpdatedAt,
+    monthHasBreakdown: monthHasBreakdown,
     rows: rows,
     monthlyIncome: monthlyIncome,
     monthlyDeduct: monthlyDeduct,
     monthlyNet: monthlyNet,
     monthlyEmp: monthlyEmp
   };
+}
+
+/**
+ * ดูที่มาของตัวเลขแต่ละช่องในตารางสรุปบัญชีเงินเดือน (รองรับทั้งช่องรายเดือน "YYYY-MM" และช่องรวมทั้งปี "YEAR:YYYY")
+ */
+function getAccountingCellDetail(yearMonthOrYear, rowKey) {
+  const key = String(rowKey || '').trim();
+  const def = ACCOUNTING_ROWS_DEF.find(d => d.key === key);
+  if (!def) throw new Error('ไม่พบรายการที่เลือกครับ');
+
+  ensureAccountingMonthlySheet();
+  const dbRows = repoReadAll(SHEETS.ACCOUNTING_MONTHLY).rows;
+  const target = String(yearMonthOrYear || '').trim();
+
+  // กรณีคลิกช่อง "รวมทั้งปี"
+  if (target.indexOf('YEAR:') === 0) {
+    const yr = target.slice(5);
+    const thShort = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const items = [];
+    let sum = 0;
+    let activeCnt = 0;
+    for (let m = 1; m <= 12; m++) {
+      const ym = yr + '-' + pad2(m);
+      const rec = dbRows.find(r => String(r.year_month || '').trim() === ym);
+      const val = rec ? round2(Number(rec[key]) || 0) : 0;
+      if (val !== 0 || rec) {
+        const src = rec ? String(rec.source || '') : '';
+        if (val !== 0) { sum += val; activeCnt++; }
+        if (val !== 0) {
+          items.push({
+            code: ym,
+            name: thShort[m - 1] + ' ' + (Number(yr) + 543),
+            nickname: '',
+            group: src === 'AUTO_CALC' ? '🤖 คำนวณจากระบบ' : (src === 'IMPORTED_SHEET' ? '📥 นำเข้าจาก Sheet เดิม' : '-'),
+            amount: val,
+            detail: rec && rec.updated_at ? ('อัปเดตเมื่อ ' + rec.updated_at) : ''
+          });
+        }
+      }
+    }
+    return {
+      ok: true,
+      mode: 'YEAR',
+      yearMonth: target,
+      rowKey: key,
+      rowLabel: def.label,
+      rowKind: def.kind,
+      value: def.kind === 'count' ? (activeCnt ? round2(sum / activeCnt) : 0) : round2(sum),
+      source: 'YEAR_TOTAL',
+      hasBreakdown: true,
+      items: items
+    };
+  }
+
+  // กรณีคลิกช่องรายเดือน (YYYY-MM)
+  const rec = dbRows.find(r => String(r.year_month || '').trim() === target);
+  if (!rec) {
+    return {
+      ok: true,
+      mode: 'MONTH',
+      yearMonth: target,
+      rowKey: key,
+      rowLabel: def.label,
+      rowKind: def.kind,
+      value: 0,
+      source: 'EMPTY',
+      updatedAt: '',
+      updatedBy: '',
+      hasBreakdown: false,
+      items: []
+    };
+  }
+
+  const val = round2(Number(rec[key]) || 0);
+  const src = String(rec.source || '');
+  let parsed = null;
+  if (rec.breakdown_json) {
+    try { parsed = JSON.parse(String(rec.breakdown_json)); } catch (e) { parsed = null; }
+  }
+
+  let items = [];
+  const fmtN = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (parsed) {
+    if (key === 'total_income') {
+      items = (parsed.employees || []).filter(e => Number(e.income) !== 0).map(e => ({
+        code: e.code, name: e.name, nickname: e.nickname, group: e.group,
+        amount: round2(e.income), detail: 'รวมรายได้ทั้งหมดของงวดนี้'
+      }));
+    } else if (key === 'total_deduct') {
+      items = (parsed.employees || []).filter(e => Number(e.deduct) !== 0).map(e => ({
+        code: e.code, name: e.name, nickname: e.nickname, group: e.group,
+        amount: round2(e.deduct), detail: 'รวมรายการหักทั้งหมดของงวดนี้'
+      }));
+    } else if (key === 'net_pay') {
+      items = (parsed.employees || []).map(e => ({
+        code: e.code, name: e.name, nickname: e.nickname, group: e.group,
+        amount: round2(e.net),
+        detail: 'รายได้ ' + fmtN(e.income) + ' • หัก ' + fmtN(e.deduct)
+      }));
+    } else if (key === 'emp_count') {
+      items = (parsed.employees || []).map(e => ({
+        code: e.code, name: e.name, nickname: e.nickname, group: e.group,
+        amount: 1,
+        detail: 'สุทธิ ' + fmtN(e.net) + ' บ.'
+      }));
+    } else {
+      items = ((parsed.byKey && parsed.byKey[key]) || []).slice();
+    }
+    if (key !== 'emp_count') {
+      items.sort((a, b) => Math.abs(Number(b.amount) || 0) - Math.abs(Number(a.amount) || 0));
+    }
+  }
+
+  return {
+    ok: true,
+    mode: 'MONTH',
+    yearMonth: target,
+    rowKey: key,
+    rowLabel: def.label,
+    rowKind: def.kind,
+    value: val,
+    source: src,
+    updatedAt: String(rec.updated_at || ''),
+    updatedBy: String(rec.updated_by || ''),
+    hasBreakdown: Boolean(parsed),
+    items: items
+  };
+}
+
+/**
+ * ลบยอดสรุปบัญชีเดิมของเดือนที่เลือก แล้วคำนวณใหม่จากข้อมูลเวลา/ลา/OT/เงินเดือนจริงทีละเดือน
+ */
+function rebuildAccountingMonths(yearMonths, actor) {
+  const list = (Array.isArray(yearMonths) ? yearMonths : [yearMonths])
+    .map(s => String(s || '').trim())
+    .filter(s => /^\d{4}-\d{2}$/.test(s))
+    .sort();
+  if (!list.length) throw new Error('กรุณาระบุเดือนที่ต้องการคำนวณใหม่ครับ');
+
+  ensureAccountingMonthlySheet();
+  // ลบแถวเก่าของเดือนที่เลือกออกก่อน (ลบจากแถวล่างขึ้นบน)
+  const existing = repoReadAll(SHEETS.ACCOUNTING_MONTHLY).rows
+    .filter(r => list.indexOf(String(r.year_month || '').trim()) !== -1)
+    .sort((a, b) => b._rowIndex - a._rowIndex);
+  existing.forEach(r => repoDeleteRow(SHEETS.ACCOUNTING_MONTHLY, r._rowIndex));
+  repoClearCache();
+
+  const results = [];
+  list.forEach(ym => {
+    const syncRes = syncTimeClockToPayroll(ym, actor || 'ADMIN');
+    results.push({
+      yearMonth: ym,
+      calcUpdated: syncRes.calcUpdated || 0,
+      rowsWritten: syncRes.rowsWritten || 0
+    });
+  });
+
+  repoAppendAuditLog(actor || 'admin', 'REBUILD_ACCOUNTING_MONTHS', SHEETS.ACCOUNTING_MONTHLY, list.join(','),
+    null, { results: results }, 'ลบยอดเดิมและคำนวณสรุปบัญชีเงินเดือนใหม่จากข้อมูลในระบบ');
+  return { ok: true, months: list, results: results };
 }
