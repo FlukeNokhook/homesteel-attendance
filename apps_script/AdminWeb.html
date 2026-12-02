@@ -1660,7 +1660,8 @@
 
       (d.daily || []).forEach(r => {
         const inMin = parseHmMin(r.first_in);
-        const rawLate = (inMin !== null && startMin !== null && inMin > startMin) ? (inMin - startMin) : 0;
+        const lateLunchOverlap = (inMin !== null) ? Math.max(0, Math.min(inMin, 13 * 60) - 12 * 60) : 0;
+        const rawLate = (inMin !== null && startMin !== null && inMin > startMin) ? Math.max(0, (inMin - startMin) - lateLunchOverlap) : 0;
         const storedLate = Number(r.late_min || 0);
         const isGraceDay = !r.is_off_day && rawLate > 0 && rawLate <= graceMin && Number(r.leave_hours || 0) === 0;
         if (storedLate <= 0 && !isGraceDay) return;

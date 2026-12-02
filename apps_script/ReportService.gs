@@ -237,8 +237,14 @@ function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeav
     const inMin = parseHmToMinutes(scanIn);
     const outMin = parseHmToMinutes(scanOut);
     if (!offDay) {
-      if (inMin > shiftStart + graceMin) lateMin = inMin - shiftStart;
-      if (outMin < shiftEnd) earlyMin = shiftEnd - outMin;
+      if (inMin > shiftStart + graceMin) {
+        const lateLunchOverlap = Math.max(0, Math.min(inMin, 13 * 60) - 12 * 60);
+        lateMin = Math.max(0, (inMin - shiftStart) - lateLunchOverlap);
+      }
+      if (outMin < shiftEnd) {
+        const earlyLunchOverlap = Math.max(0, 13 * 60 - Math.max(outMin, 12 * 60));
+        earlyMin = Math.max(0, (shiftEnd - outMin) - earlyLunchOverlap);
+      }
       let remain = totalEffectiveLeaveMin;
       const cutLate = Math.min(lateMin, remain); lateMin -= cutLate; remain -= cutLate;
       earlyMin = Math.max(0, earlyMin - remain);
@@ -891,9 +897,10 @@ function getMonthlyMatrix(yearMonth) {
       const flags = r ? String(r.flags || '') : '';
       const rawInMin = (r && r.first_in) ? parseHmToMinutes(r.first_in) : null;
       let late = r ? Number(r.late_min || 0) : 0;
-      // กรณีลืมสแกนออก (ODD_SCAN) ยังไม่คำนวณ late_min แต่ถ้าสแกนเข้าสายเกิน 5 น. ให้โชว์แท็กย่อยด้วย
+      // กรณีลืมสแกนออก (ODD_SCAN) ยังไม่คำนวณ late_min แต่ถ้าสแกนเข้าสายเกิน 5 น. ให้โชว์แท็กย่อยด้วย (ตัดพักเที่ยง 12:00-13:00 ออก)
+      const oddLateLunch = rawInMin !== null ? Math.max(0, Math.min(rawInMin, 13 * 60) - 12 * 60) : 0;
       const displayLate = late > 0 ? late
-        : (flags.indexOf('ODD_SCAN') !== -1 && rawInMin !== null && rawInMin > shiftStart + graceMin && !dh.holidayName && !dh.isSunday ? (rawInMin - shiftStart) : 0);
+        : (flags.indexOf('ODD_SCAN') !== -1 && rawInMin !== null && rawInMin > shiftStart + graceMin && !dh.holidayName && !dh.isSunday ? Math.max(0, (rawInMin - shiftStart) - oddLateLunch) : 0);
       const abs = r ? Number(r.absent_min || 0) : 0;
       const absHrs = abs > 0 ? round2(abs / 60) : 0;
       const absentTag = absHrs > 0 ? ('ขาด ' + absHrs) : '';
