@@ -155,7 +155,12 @@ def test_connections(cfg: Dict[str, Any], logger: logging.Logger) -> int:
         logger.info("รุ่น/เฟิร์มแวร์: %s | Serial: %s", fw, sn)
         logger.info("จำนวนผู้ใช้ในเครื่อง: %d คน | บันทึกเวลาทั้งหมด: %d รายการ", len(users), len(logs))
         if logs:
-            latest = sorted(logs, key=lambda x: x.timestamp)[-5:]
+            max_valid_dt = datetime.now() + timedelta(days=1)
+            valid_logs = [x for x in logs if 2020 <= x.timestamp.year and x.timestamp <= max_valid_dt]
+            bad_cnt = len(logs) - len(valid_logs)
+            if bad_cnt > 0:
+                logger.warning("พบข้อมูลเวลาเพี้ยน/อนาคตในเครื่อง %d รายการ (ระบบจะข้ามให้อัตโนมัติ)", bad_cnt)
+            latest = sorted(valid_logs, key=lambda x: x.timestamp)[-5:]
             logger.info("ตัวอย่าง 5 รายการสแกนล่าสุดในเครื่อง:")
             for item in latest:
                 logger.info("  - รหัสเครื่อง=%s | เวลา=%s", item.user_id, item.timestamp.strftime("%Y-%m-%d %H:%M:%S"))
@@ -227,12 +232,16 @@ def run_sync(cfg: Dict[str, Any], since_str: Optional[str], dry_run: bool, logge
     device_id = str(cfg.get("device", {}).get("device_id", "HSKK_K50")).strip() or "HSKK_K50"
 
     now = datetime.now()
+    max_valid_dt = now + timedelta(days=1)
     if since_str:
         cutoff = datetime.strptime(since_str, "%Y-%m-%d")
         ignore_local_cache = True
     elif state.get("last_synced_ts"):
         last_dt = datetime.strptime(state["last_synced_ts"], "%Y-%m-%d %H:%M:%S")
-        cutoff = last_dt - timedelta(days=overlap_days)
+        if last_dt > max_valid_dt:
+            cutoff = now - timedelta(days=initial_days)
+        else:
+            cutoff = last_dt - timedelta(days=overlap_days)
         ignore_local_cache = False
     else:
         cutoff = now - timedelta(days=initial_days)
@@ -255,9 +264,13 @@ def run_sync(cfg: Dict[str, Any], since_str: Optional[str], dry_run: bool, logge
 
     pending: List[Dict[str, Any]] = []
     max_ts_dt: Optional[datetime] = None
+    bad_ts_count = 0
 
     for item in sorted(logs, key=lambda x: x.timestamp):
         dt = item.timestamp
+        if dt.year < 2020 or dt > max_valid_dt:
+            bad_ts_count += 1
+            continue
         if dt < cutoff:
             continue
         ts_str = dt.strftime("%Y-%m-%d %H:%M:%S")
