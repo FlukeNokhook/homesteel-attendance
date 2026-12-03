@@ -1253,7 +1253,25 @@ function savePvdRates(updatesList, actor) {
 
 function listAllEmployeesAdmin() {
   ensureEmployeeProfileColumns();
-  return repoReadAll(SHEETS.EMPLOYEES).rows.map(e => ({
+  const calcSalaryByCode = {};
+  try {
+    const cfg = getAppConfig();
+    if (cfg.PAYROLL_SHEET_ID) {
+      const calcSheet = getPayrollDb().getSheetByName('Calculation');
+      if (calcSheet && calcSheet.getLastRow() >= 2 && String(calcSheet.getRange(1, 7).getValue()).indexOf('วันมาทำงาน') !== -1) {
+        const rows = calcSheet.getRange(2, 1, calcSheet.getLastRow() - 1, 6).getValues();
+        rows.forEach(r => {
+          const k = normEmpCode(r[0]);
+          if (k) calcSalaryByCode[k] = round2(Number(r[5]) || 0);
+        });
+      }
+    }
+  } catch (e) {
+    Logger.log('listAllEmployeesAdmin read Calculation salary skip: ' + e.message);
+  }
+  return repoReadAll(SHEETS.EMPLOYEES).rows.map(e => {
+    const k = normEmpCode(e.code || e.employee_id);
+    return {
     rowIndex: e._rowIndex,
     employee_id: String(e.employee_id || ''),
     code: String(e.code || ''),
@@ -1270,6 +1288,7 @@ function listAllEmployeesAdmin() {
     hire_date: repoNormalizeDate(e.hire_date || ''),
     vacation_quota: (e.vacation_quota !== undefined && String(e.vacation_quota).trim().toUpperCase() !== 'AUTO') ? String(e.vacation_quota).trim() : '',
     vacation_auto: calcAutoVacationQuota(e.hire_date, todayStr()),
+    base_salary: calcSalaryByCode[k] !== undefined ? String(calcSalaryByCode[k]) : '',
     national_id: String(e.national_id || ''),
     email: String(e.email || ''),
     phone: String(e.phone || ''),
@@ -1280,7 +1299,8 @@ function listAllEmployeesAdmin() {
     pvd_rate: e.pvd_rate !== undefined && e.pvd_rate !== '' ? String(e.pvd_rate) : '0',
     uniform_deposit_paid: e.uniform_deposit_paid !== undefined && e.uniform_deposit_paid !== '' ? String(e.uniform_deposit_paid) : '0',
     uniform_monthly_deduct: e.uniform_monthly_deduct !== undefined && e.uniform_monthly_deduct !== '' ? String(e.uniform_monthly_deduct) : '0'
-  }));
+  };
+  });
 }
 
 function saveEmployeeAdmin(payload, actor) {
@@ -1360,6 +1380,12 @@ function saveEmployeeAdmin(payload, actor) {
           if (normEmpCode(codes[i][0]) === k) {
             const rIdx = i + 2;
             calcSheet.getRange(rIdx, 2, 1, 4).setValues([[rec.name, rec.nickname, rec.position, rec.hire_date]]);
+            if (payload.base_salary !== undefined && String(payload.base_salary).trim() !== '') {
+              const salVal = Number(payload.base_salary);
+              if (!isNaN(salVal) && salVal >= 0) {
+                calcSheet.getRange(rIdx, 6).setValue(round2(salVal)).setNumberFormat('#,##0.00');
+              }
+            }
             if (payload.pvd_rate !== undefined && payload.pvd_rate !== '') {
               calcSheet.getRange(rIdx, 21).setValue(Math.round(pvdPct * 100) / 10000).setNumberFormat('0.0%');
             }

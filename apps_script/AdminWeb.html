@@ -4098,8 +4098,9 @@
           </div>
 
           <div style="padding:14px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px;">
-            <div style="font-weight:700; font-size:13.5px; margin-bottom:10px; color:#166534;">2. ข้อมูลส่วนตัว บัญชีธนาคาร และกองทุนสำรองฯ (PDPA)</div>
+            <div style="font-weight:700; font-size:13.5px; margin-bottom:10px; color:#166534;">2. เงินเดือน ข้อมูลส่วนตัว บัญชีธนาคาร และกองทุนสำรองฯ (PDPA)</div>
             <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:10px;">
+              <div><label class="card-sub">💰 ฐานเงินเดือน (บาท)</label><input id="efBaseSalary" type="number" step="0.01" min="0" class="input mono" style="font-weight:700; color:#1e3a8a;" value="${e.base_salary !== undefined && e.base_salary !== '' ? esc(e.base_salary) : ''}" placeholder="0.00" /></div>
               <div><label class="card-sub">เลขประจำตัวประชาชน</label><input id="efNatId" class="input mono" value="${esc(e.national_id)}" placeholder="1-4099-00000-00-0" /></div>
               <div><label class="card-sub">อีเมล (สำหรับกองทุนฯ)</label><input id="efEmail" type="email" class="input" value="${esc(e.email)}" /></div>
               <div><label class="card-sub">เบอร์โทรศัพท์</label><input id="efPhone" class="input" value="${esc(e.phone)}" /></div>
@@ -4187,6 +4188,7 @@
           status: $('efStatus').value,
           supervisor_id: $('efSup').value.trim(),
           line_user_id: $('efLine').value.trim(),
+          base_salary: $('efBaseSalary') ? $('efBaseSalary').value : '',
           national_id: $('efNatId').value.trim(),
           email: $('efEmail').value.trim(),
           phone: $('efPhone').value.trim(),
