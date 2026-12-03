@@ -350,6 +350,15 @@
     .acc-src-tag { display: inline-block; font-size: 9.5px; font-weight: 600; margin-top: 2px; padding: 1px 6px; border-radius: 99px; line-height: 1.3; }
     .acc-src-auto { background: #dcfce7; color: #15803d; }
     .acc-src-legacy { background: #fef3c7; color: #92400e; }
+    .busy-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(15, 23, 42, .42); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 24px; animation: busyFade .14s ease-out; }
+    .busy-overlay.hidden { display: none !important; }
+    .busy-card { background: #fff; border-radius: 18px; padding: 24px 30px; min-width: 260px; max-width: 340px; text-align: center; box-shadow: 0 22px 50px rgba(15, 23, 42, .25); animation: busyPop .18s cubic-bezier(.22, 1, .36, 1); }
+    .busy-spinner { width: 44px; height: 44px; margin: 0 auto 14px; border-radius: 50%; border: 4px solid #dbeafe; border-top-color: #2563eb; border-right-color: #2563eb; animation: busySpin .72s linear infinite; }
+    .busy-title { font-size: 15.5px; font-weight: 700; color: #0f172a; margin-bottom: 4px; }
+    .busy-sub { font-size: 12.5px; color: #64748b; }
+    @keyframes busySpin { to { transform: rotate(360deg); } }
+    @keyframes busyFade { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes busyPop { from { opacity: 0; transform: scale(.93); } to { opacity: 1; transform: scale(1); } }
   </style>
 </head>
 <body>
@@ -940,6 +949,13 @@
   </div>
 
   <div id="modalRoot"></div>
+  <div id="busyOverlay" class="busy-overlay hidden" role="status" aria-live="polite">
+    <div class="busy-card">
+      <div class="busy-spinner"></div>
+      <div id="busyTitle" class="busy-title">กำลังดำเนินการ...</div>
+      <div class="busy-sub">กรุณารอสักครู่ อย่าเพิ่งปิดหน้าจอนะครับ</div>
+    </div>
+  </div>
 
   <script>
     const TAB_META = {
@@ -986,13 +1002,68 @@
     function shortDate(ds) { return fmtDashDate(ds); }
     function initials(name) { return esc(String(name || '?').trim().charAt(0).toUpperCase()); }
 
-    function setLoading(on) { loadingCount += on ? 1 : -1; $('loadingBar').classList.toggle('hidden', loadingCount <= 0); }
+    const BUSY_LABELS = {
+      adminCorrectAttendance: 'กำลังบันทึกการแก้ไขเวลา...',
+      adminDecideItem: 'กำลังบันทึกผลการพิจารณาและแจ้ง LINE...',
+      adminAcknowledgeLeave: 'กำลังบันทึกรับทราบและแจ้ง LINE...',
+      adminDecideSickLeave: 'กำลังบันทึกสิทธิ์ลาป่วยและแจ้ง LINE...',
+      adminCancelLeave: 'กำลังยกเลิกใบลาและแจ้ง LINE...',
+      adminCancelOT: 'กำลังยกเลิกโอทีและแจ้ง LINE...',
+      adminSendAbsentReminders: 'กำลังส่งข้อความแจ้งเตือนทาง LINE...',
+      adminToggleAutoAbsentNotify: 'กำลังบันทึกการตั้งค่าแจ้งเตือน...',
+      adminResolveException: 'กำลังบันทึกการตรวจสอบ...',
+      adminRecomputeMonth: 'กำลังคำนวณเวลาทำงานใหม่ทั้งเดือน...',
+      adminImportManualAttendance: 'กำลังนำเข้าข้อมูลสแกนนิ้ว...',
+      adminSyncTimeClockToPayroll: 'กำลังส่งข้อมูลเข้าคำนวณเงินเดือน...',
+      adminSetupCleanPayroll: 'กำลังจัดโครงสร้างชีตเงินเดือน...',
+      adminUpdatePayrollRow: 'กำลังบันทึกข้อมูลเงินเดือน...',
+      adminSavePaySlipPdf: 'กำลังสร้างและบันทึกสลิป PDF...',
+      adminSaveEmployee: 'กำลังบันทึกข้อมูลพนักงาน...',
+      adminResetVacationQuotasToAuto: 'กำลังปรับโควตาพักร้อนอัตโนมัติ...',
+      adminAddHoliday: 'กำลังเพิ่มวันหยุดนักขัตฤกษ์...',
+      adminUpdateHoliday: 'กำลังแก้ไขวันหยุดนักขัตฤกษ์...',
+      adminDeleteHoliday: 'กำลังลบวันหยุดนักขัตฤกษ์...',
+      adminAddFrameFinding: 'กำลังบันทึกค่าหาโครง...',
+      adminUpdateFrameFinding: 'กำลังแก้ไขค่าหาโครง...',
+      adminDeleteFrameFinding: 'กำลังลบรายการค่าหาโครง...',
+      adminAddSiteMeasure: 'กำลังบันทึกค่าวัดหน้างาน...',
+      adminUpdateSiteMeasure: 'กำลังแก้ไขค่าวัดหน้างาน...',
+      adminDeleteSiteMeasure: 'กำลังลบรายการค่าวัดหน้างาน...',
+      adminSaveMonthCommission: 'กำลังบันทึกค่าคอมมิชชั่น...',
+      adminSaveYearGrossSales: 'กำลังบันทึกยอดขายรายเดือน...',
+      adminUpdatePvdRates: 'กำลังบันทึกอัตรากองทุนสำรองฯ (PVD)...',
+      adminSyncAccountingSummary: 'กำลังคำนวณและบันทึกสรุปบัญชี...',
+      adminRebuildAccountingMonths: 'กำลังคำนวณและบันทึกสรุปบัญชีใหม่...',
+      adminDeleteAccountingMonths: 'กำลังลบยอดสรุปบัญชี...',
+      adminImportLegacyAccounting: 'กำลังนำเข้ายอดสรุปบัญชีจาก Sheet เดิม...',
+      adminSetPeriodStatus: 'กำลังอัปเดตสถานะงวดเงินเดือน...',
+      adminSaveSettings: 'กำลังบันทึกการตั้งค่าระบบ...'
+    };
+    let busyCount = 0;
+    function setBusy(on, label) {
+      busyCount = Math.max(0, busyCount + (on ? 1 : -1));
+      const el = $('busyOverlay');
+      if (!el) return;
+      if (on && label && $('busyTitle')) $('busyTitle').textContent = label;
+      el.classList.toggle('hidden', busyCount <= 0);
+    }
+    function setLoading(on) { loadingCount = Math.max(0, loadingCount + (on ? 1 : -1)); $('loadingBar').classList.toggle('hidden', loadingCount <= 0); }
     function call(fn, ...args) {
       return new Promise((resolve, reject) => {
+        const busyText = BUSY_LABELS[fn] || '';
         setLoading(true);
+        if (busyText) setBusy(true, busyText);
         google.script.run
-          .withSuccessHandler(r => { setLoading(false); resolve(r); })
-          .withFailureHandler(e => { setLoading(false); reject(e); })[fn](SECRET, ...args);
+          .withSuccessHandler(r => {
+            setLoading(false);
+            if (busyText) setBusy(false);
+            resolve(r);
+          })
+          .withFailureHandler(e => {
+            setLoading(false);
+            if (busyText) setBusy(false);
+            reject(e);
+          })[fn](SECRET, ...args);
       });
     }
     function toast(msg, type = '', action = null) {
@@ -2547,22 +2618,32 @@
       const e = emps[PAYROLL_SELECTED_IDX];
       if (!e) return;
       const neg = id => { const n = Math.abs(Number($(id).value) || 0); return n ? -n : 0; };
+      const payload = {
+        base_salary: Number($('piSalary').value) || 0,
+        diligence: Number($('piDil').value) || 0,
+        position_allowance: Number($('piPos').value) || 0,
+        phone_allowance: Number($('piPhone').value) || 0,
+        deduct_uniform: neg('piUniform'),
+        deduct_goods: neg('piGoods'),
+        deduct_damage: neg('piDmg'),
+        deduct_other: neg('piOther'),
+        deduct_forbid_absent: neg('piForbid'),
+        tax: neg('piTax')
+      };
       try {
-        await call('adminUpdatePayrollRow', e.rowIndex, {
-          base_salary: Number($('piSalary').value) || 0,
-          diligence: Number($('piDil').value) || 0,
-          position_allowance: Number($('piPos').value) || 0,
-          phone_allowance: Number($('piPhone').value) || 0,
-          deduct_uniform: neg('piUniform'),
-          deduct_goods: neg('piGoods'),
-          deduct_damage: neg('piDmg'),
-          deduct_other: neg('piOther'),
-          deduct_forbid_absent: neg('piForbid'),
-          tax: neg('piTax')
-        });
+        await call('adminUpdatePayrollRow', e.rowIndex, payload);
+        Object.assign(e, payload);
         toast(`บันทึกข้อมูลของ ${e.nickname || e.name} เรียบร้อย`, 'success');
         if (goNext && PAYROLL_SELECTED_IDX < emps.length - 1) PAYROLL_SELECTED_IDX++;
-        await loadPayroll();
+        renderPayrollListOnly();
+        renderPayrollDetail();
+        // รีเฟรชยอดคำนวณสูตรจาก Sheet ในพื้นหลังแบบไม่บล็อกหน้าจอ
+        google.script.run.withSuccessHandler(res => {
+          if (res && res.employees) {
+            PAYROLL_CACHE = res;
+            renderPayrollListOnly();
+          }
+        }).adminGetPayrollData(SECRET, $('monthPicker').value);
       } catch (err) { toast(err.message, 'error'); }
     }
 
