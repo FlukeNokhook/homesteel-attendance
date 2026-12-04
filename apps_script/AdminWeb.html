@@ -168,6 +168,10 @@
     .stat .s-val small { font-size: 13px; font-weight: 500; color: var(--text-2); margin-left: 3px; }
 
     .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+    .table-wrap.sticky-head { max-height: 62vh; overflow: auto; }
+    .table-wrap.sticky-head > table { border-collapse: separate; border-spacing: 0; }
+    .table-wrap.sticky-head > table > thead th { position: sticky; top: 0; z-index: 5; box-shadow: inset 0 -1px 0 var(--border); }
+    .table-wrap.sticky-head > table > tfoot td { position: sticky; bottom: 0; z-index: 4; background: #f1f5f9; box-shadow: inset 0 1px 0 #cbd5e1; }
     table { width: 100%; border-collapse: collapse; }
     th { background: var(--surface-2); color: var(--text-2); font-weight: 600; font-size: 12.5px; text-align: left; padding: 11px 10px; white-space: nowrap; border-bottom: 1px solid var(--border); }
     td { padding: 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
@@ -4011,7 +4015,7 @@
           <td class="num mono" style="background:#f8fafc; font-weight:700; color:${r.pvd_emp_accum > 0 ? '#1e3a8a' : 'var(--muted)'};">${fmtBaht(r.pvd_emp_accum)}</td>
         </tr>`;
       }).join('');
-      $('pvdTableWrap').innerHTML = `<div class="table-wrap"><table>
+      $('pvdTableWrap').innerHTML = `<div class="table-wrap sticky-head"><table>
         <thead>
           <tr>
             <th style="width:36px;">#</th>
@@ -4273,7 +4277,7 @@
             </div>
             <div class="card-sub">สะสมพนักงาน <b>${fmtBaht(totEmp)}</b> บ. • สมทบบริษัท <b>${fmtBaht(totCo)}</b> บ. • รวม <b>${fmtBaht(totAll)}</b> บ.</div>
           </div>
-          <div class="table-wrap"><table>
+          <div class="table-wrap sticky-head"><table>
             <thead>
               <tr>
                 <th style="width:42px;">#</th>
@@ -4397,7 +4401,7 @@
       $('pvdDashBody').innerHTML = `
         <div style="margin-bottom:20px;">
           <div style="font-weight:700; font-size:14.5px; margin-bottom:8px; color:#0f172a;">👥 สรุปยอดสะสมแยกรายบุคคล <span class="card-sub">(คลิกที่ชื่อพนักงานเพื่อดูแจกแจงรายเดือน)</span></div>
-          <div class="table-wrap"><table>
+          <div class="table-wrap sticky-head"><table>
             <thead>
               <tr>
                 <th style="width:36px;">#</th>
@@ -4424,7 +4428,7 @@
 
         <div>
           <div style="font-weight:700; font-size:14.5px; margin-bottom:8px; color:#0f172a;">📅 แจกแจงรายละเอียดรายเดือน <span class="card-sub">(คลิกที่เดือนเพื่อกางดูยอดของแต่ละคนในเดือนนั้น)</span></div>
-          <div class="table-wrap"><table>
+          <div class="table-wrap sticky-head"><table>
             <thead>
               <tr>
                 <th>เดือน / ปี</th>
