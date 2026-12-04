@@ -2580,17 +2580,26 @@ function importPvdLedgerCsv(csvText, actor) {
   const parsed = [];
 
   lines.forEach(line => {
-    const parts = line.split(',').map(s => s.trim());
+    // รองรับทั้งก๊อปวางตรงๆ จาก Excel (คั่นด้วย Tab) และไฟล์ CSV (คั่นด้วย Comma)
+    const parts = line.indexOf('\t') !== -1
+      ? line.split('\t').map(s => s.trim())
+      : line.split(',').map(s => s.trim());
     if (parts.length < 9) return;
-    // ข้ามหัวตารางหรือตารางรายชื่อสมาชิก
-    if (!/^\d{4}-\d{2}/.test(parts[0])) return;
-    const ym = parts[0].slice(0, 7);
+    // แปลงวันที่งวด (รองรับทั้ง YYYY-MM-DD และใช้คอลัมน์ Year + Month เป็นหลัก)
+    let ym = '';
+    if (/^\d{4}-\d{2}/.test(parts[0])) {
+      ym = parts[0].slice(0, 7);
+    } else if (/^\d{4}$/.test(parts[1]) && /^\d{1,2}$/.test(parts[2])) {
+      ym = parts[1] + '-' + pad2(Number(parts[2]));
+    } else {
+      return;
+    }
     const installment = Number(parts[3]) || 0;
     const code = parts[4];
     const name = parts[5];
-    const empAmt = round2(Number(parts[6]) || 0);
-    const compAmt = round2(Number(parts[7]) || 0);
-    const totalAmt = round2(Number(parts[8]) || (empAmt + compAmt));
+    const empAmt = round2(Number(String(parts[6]).replace(/,/g, '')) || 0);
+    const compAmt = round2(Number(String(parts[7]).replace(/,/g, '')) || 0);
+    const totalAmt = round2(Number(String(parts[8]).replace(/,/g, '')) || (empAmt + compAmt));
     if (!code || (empAmt === 0 && compAmt === 0 && totalAmt === 0)) return;
     parsed.push({
       year_month: ym,
