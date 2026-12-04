@@ -1167,7 +1167,12 @@
         updateChecklist(res);
         if (STATE.currentTab === 'matrix') loadMatrix();
         if (STATE.currentTab === 'person') loadPerson();
-        if (STATE.currentTab === 'payroll') { loadPayroll(); loadBonuses(); if (!$('psub-commission').classList.contains('hidden')) loadCommission(); }
+        if (STATE.currentTab === 'payroll') {
+          loadPayroll();
+          loadBonuses();
+          if (!$('psub-commission').classList.contains('hidden')) loadCommission();
+          if (!$('psub-pvd').classList.contains('hidden')) loadPvdTab(true);
+        }
         if (STATE.currentTab === 'accounting') loadAccountingSummary();
       } catch (err) {
         if (fromLogin) {
@@ -3900,9 +3905,10 @@
     async function loadPvdTab(forceReload) {
       try {
         const ym = $('monthPicker').value;
-        if (forceReload || !PAYROLL_CACHE.employees || !PAYROLL_CACHE.employees.length) {
+        if (forceReload || !PAYROLL_CACHE.employees || !PAYROLL_CACHE.employees.length || PAYROLL_CACHE._ym !== ym) {
           const res = await call('adminGetPayrollData', ym);
           PAYROLL_CACHE = res;
+          PAYROLL_CACHE._ym = ym;
         }
         PVD_ROWS = (PAYROLL_CACHE.employees || []).map(e => {
           const info = calcPvdEligibility(e.hire_date_iso, e.pvd_join_date, ym);
