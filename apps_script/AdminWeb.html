@@ -1957,10 +1957,15 @@
       const stPillCls = stUp === 'CANCELLED' || stUp === 'REJECTED' || stUp === 'ACKNOWLEDGED_UNPAID'
         ? 'pill-red'
         : (stUp === 'APPROVED' || stUp === 'ACKNOWLEDGED' || stUp === 'ACKNOWLEDGED_PAID' ? 'pill-green' : 'pill-gray');
+      const dispName = (() => {
+        const empObj = (STATE.employees || []).find(x => String(x.employee_id) === String(l.employee_id));
+        const nk = l.nickname || (empObj && empObj.nickname) || '';
+        return nk && nk !== l.name ? `${l.name} (${nk})` : l.name;
+      })();
       return `<div class="req">
         <div class="req-ico" style="background:var(--brand-soft)">${icon}</div>
         <div>
-          <div class="req-title">${esc(l.name)} • ${esc(l.leave_type)} ${esc(dur)} <span class="pill ${stPillCls}">${esc(thStatus(l.status))}</span></div>
+          <div class="req-title">${esc(dispName)} • ${esc(l.leave_type)} ${esc(dur)} <span class="pill ${stPillCls}">${esc(thStatus(l.status))}</span></div>
           <div class="req-meta"><span>📅 ${esc(dText)}</span><span>💬 ${esc(l.reason || '-')}</span>${l.flags ? `<span style="color:var(--amber);">⚠️ ${esc(l.flags)}</span>` : ''}${l.reject_reason ? `<span style="color:var(--red);">❗ ${esc(l.reject_reason)}</span>` : ''}</div>
           ${extraHtml}
         </div>
@@ -1983,10 +1988,15 @@
       const stUp = String(o.status || '').toUpperCase();
       const stPillCls = stUp === 'CANCELLED' || stUp === 'REJECTED' ? 'pill-red' : (stUp === 'APPROVED' ? 'pill-green' : 'pill-gray');
       const canCancelOt = !canDecide && !STATE.locked && stUp !== 'REJECTED' && stUp !== 'CANCELLED';
+      const dispName = (() => {
+        const empObj = (STATE.employees || []).find(x => String(x.employee_id) === String(o.employee_id));
+        const nk = o.nickname || (empObj && empObj.nickname) || '';
+        return nk && nk !== o.name ? `${o.name} (${nk})` : o.name;
+      })();
       return `<div class="req">
         <div class="req-ico" style="background:var(--green-soft)">⏰</div>
         <div>
-          <div class="req-title">${esc(o.name)} • โอที ${esc(hrsText)} ชม. <span class="pill ${stPillCls}">${esc(thStatus(o.status))}</span>${o.actual_start === 'OFFSITE_OVERRIDE' ? ' <span class="pill pill-blue">งานนอกสถานที่</span>' : ''}</div>
+          <div class="req-title">${esc(dispName)} • โอที ${esc(hrsText)} ชม. <span class="pill ${stPillCls}">${esc(thStatus(o.status))}</span>${o.actual_start === 'OFFSITE_OVERRIDE' ? ' <span class="pill pill-blue">งานนอกสถานที่</span>' : ''}</div>
           <div class="req-meta"><span>📅 ${esc(shortDate(o.ot_date))} • ${esc(timeRange)}</span><span>🔧 ${esc(o.job_reference || '-')}</span>${o.reject_reason ? `<span style="color:var(--red);">❗ ${esc(o.reject_reason)}</span>` : ''}</div>
           ${scanHtml}
         </div>
