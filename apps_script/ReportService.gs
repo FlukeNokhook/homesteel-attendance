@@ -605,7 +605,7 @@ function getMonthOverview(yearMonth) {
     });
   });
 
-  // 3. เคสจากกฎการลา (ข้ามใบลาที่ไม่อนุมัติ/ยกเลิกแล้ว และ Flag ที่กดตรวจแล้ว REVIEWED แต่ยังแสดง PENDING_VACATION)
+  // 3. เคสจากกฎการลา (ข้ามใบลาที่ไม่อนุมัติ/ยกเลิกแล้ว; ถ้าแอดมินกดอนุมัติ/รับทราบแล้วให้ซ่อน Flag ตอนยื่นลาอัตโนมัติ เหลือเฉพาะเคสที่ต้องตามต่อ)
   leaves.forEach(l => {
     const stUp = String(l.status || '').toUpperCase();
     if (stUp === 'REJECTED' || stUp === 'CANCELLED') return;
@@ -613,8 +613,13 @@ function getMonthOverview(yearMonth) {
     const hasScan = !!(dRow && (dRow.first_in || dRow.last_out));
     const isFullDay = String(l.duration_mode || 'FULL_DAY').toUpperCase() === 'FULL_DAY';
     const isReviewed = String(l.flags || '').split(',').map(f => f.trim()).indexOf('REVIEWED') !== -1;
+    const isHandledByAdmin = ['APPROVED', 'ACKNOWLEDGED', 'ACKNOWLEDGED_PAID', 'ACKNOWLEDGED_UNPAID'].indexOf(stUp) !== -1;
 
-    const rawFlags = String(l.flags || '').split(',').map(f => f.trim()).filter(f => f && f !== 'REVIEWED');
+    let rawFlags = String(l.flags || '').split(',').map(f => f.trim()).filter(f => f && f !== 'REVIEWED');
+    if (isHandledByAdmin) {
+      // แอดมินกดอนุมัติ/รับทราบแล้ว -> เคลียร์ Flag แจ้งเตือนตอนยื่นลาอัตโนมัติ (ยังคงค่าในฐานข้อมูลไว้คำนวณเงินเดือนตามปกติ)
+      rawFlags = rawFlags.filter(f => f === 'WAITING_MEDICAL_CERT' && stUp === 'WAITING_MEDICAL_CERT');
+    }
     if (stUp === 'PENDING') rawFlags.unshift('PENDING_VACATION');
     if (isFullDay && hasScan && !isReviewed && rawFlags.indexOf('LEAVE_SCAN_CONFLICT') === -1) {
       rawFlags.unshift('LEAVE_SCAN_CONFLICT');
