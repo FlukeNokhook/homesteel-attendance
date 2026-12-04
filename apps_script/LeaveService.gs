@@ -43,23 +43,31 @@ function shiftWorkingDay(dateStr, delta, holidaySet) {
 }
 
 /**
- * ตรวจจับการลาต่อเนื่องกันตั้งแต่ 3 วันทำงานขึ้นไป (รวมทุกประเภทลา: พักร้อน + กิจ + ป่วย + อื่นๆ)
- * ข้ามวันอาทิตย์และวันหยุดนักขัตฤกษ์ให้อัตโนมัติ
+ * ตรวจจับการลาหยุดต่อเนื่องตามกฎบริษัท (ต้องผ่านทั้ง 2 เงื่อนไข):
+ * - ข้อ 1 (นับเฉพาะวันทำงาน): ห้ามลาวันทำงานจริงติดต่อกันเกิน 2 วัน (ตั้งแต่ 3 วันทำงานขึ้นไป = ผิดกฎ)
+ * - ข้อ 2 (นับรวมทุกวันหยุด): นับรวม วันลา + วันอาทิตย์ + วันหยุดนักขัตฤกษ์ ที่ติดกัน (ทั้งก่อน ระหว่าง และหลังวันลา) ต้องไม่เกิน 3 วัน (ตั้งแต่ 4 วันขึ้นไป = ผิดกฎ)
+ * - ข้อยกเว้น: ลาป่วยที่มีใบรับรองแพทย์ตัวจริง (SICK_WITH_CERT) และ ลาอบรม ไม่ถือว่าฝ่าฝืนกฎ
  */
 function checkConsecutiveLeaves(employeeId, startDate, endDate, allLeaves, currentLeaveObj) {
   const holidaySet = repoGetHolidaySet();
   const dayMap = {};
 
+  const isExemptLeave = l => {
+    if (!l) return true;
+    if (String(l.leave_type || '') === 'ลาอบรม') return true;
+    if (String(l.leave_type || '') === 'ลาป่วย' && String(l.sub_type || '') === 'SICK_WITH_CERT') return true;
+    return false;
+  };
+
   const addLeaveToMap = l => {
+    if (isExemptLeave(l)) return;
     const d = new Date(String(l.start_date) + 'T00:00:00+07:00');
     const e = new Date(String(l.end_date || l.start_date) + 'T00:00:00+07:00');
     let guard = 0;
     while (d <= e && guard < 60) {
       const ds = Utilities.formatDate(d, TIMEZONE, 'yyyy-MM-dd');
       if (!isOffDay(ds, holidaySet)) {
-        const sub = l.leave_type === 'ลาป่วย'
-          ? (l.sub_type === 'SICK_WITH_CERT' ? 'มีใบรับรองฯ' : 'ไม่มีใบรับรองฯ')
-          : '';
+        const sub = l.leave_type === 'ลาป่วย' ? 'ไม่มีใบรับรองฯ' : '';
         dayMap[ds] = l.leave_type + (sub ? ' (' + sub + ')' : '');
       }
       d.setDate(d.getDate() + 1);
@@ -67,27 +75,41 @@ function checkConsecutiveLeaves(employeeId, startDate, endDate, allLeaves, curre
     }
   };
 
+  // ถ้าใบลาปัจจุบันได้รับการยกเว้น (เช่น ป่วยมีใบรับรองแพทย์ / ลาอบรม) -> ไม่ถือว่าฝ่าฝืน
+  if (currentLeaveObj && isExemptLeave(currentLeaveObj)) {
+    return { consecutiveDays: 0, workLeaveDays: 0, isAlert: false, summaryText: '' };
+  }
+
   allLeaves
     .filter(r => String(r.employee_id) === String(employeeId) && ['REJECTED', 'CANCELLED'].indexOf(String(r.status).toUpperCase()) === -1)
     .forEach(addLeaveToMap);
   if (currentLeaveObj) addLeaveToMap(currentLeaveObj);
 
-  // เดินย้อนหลังและเดินหน้าจากช่วงวันที่ลา
+  const shiftCalDay = (ds, delta) => {
+    const dt = new Date(ds + 'T00:00:00+07:00');
+    dt.setDate(dt.getDate() + delta);
+    return Utilities.formatDate(dt, TIMEZONE, 'yyyy-MM-dd');
+  };
+
+  // ขยายไปข้างหลังและข้างหน้าครอบคลุมทั้งวันลาและวันหยุด (วันอาทิตย์/นักขัตฯ) ที่อยู่ติดกันทั้งหมด
   let curStart = startDate;
-  while (true) {
-    const prev = shiftWorkingDay(curStart, -1, holidaySet);
-    if (dayMap[prev]) curStart = prev;
+  let guardB = 0;
+  while (guardB < 30) {
+    const prev = shiftCalDay(curStart, -1);
+    if (dayMap[prev] || isOffDay(prev, holidaySet)) { curStart = prev; guardB++; }
     else break;
   }
   let curEnd = endDate;
-  while (true) {
-    const next = shiftWorkingDay(curEnd, 1, holidaySet);
-    if (dayMap[next]) curEnd = next;
+  let guardF = 0;
+  while (guardF < 30) {
+    const next = shiftCalDay(curEnd, 1);
+    if (dayMap[next] || isOffDay(next, holidaySet)) { curEnd = next; guardF++; }
     else break;
   }
 
   const holidayMap = repoGetHolidayMap();
   const timeline = [];
+  let workLeaveDays = 0;
   const d = new Date(curStart + 'T00:00:00+07:00');
   const e = new Date(curEnd + 'T00:00:00+07:00');
   let guard = 0;
@@ -95,6 +117,7 @@ function checkConsecutiveLeaves(employeeId, startDate, endDate, allLeaves, curre
     const ds = Utilities.formatDate(d, TIMEZONE, 'yyyy-MM-dd');
     const shortD = ds.slice(8, 10) + '/' + ds.slice(5, 7);
     if (dayMap[ds]) {
+      workLeaveDays++;
       timeline.push(shortD + ' ' + dayMap[ds]);
     } else if (isOffDay(ds, holidaySet)) {
       const hName = holidayMap[ds] ? ('วันหยุด:' + holidayMap[ds]) : 'วันหยุดอาทิตย์';
@@ -104,10 +127,19 @@ function checkConsecutiveLeaves(employeeId, startDate, endDate, allLeaves, curre
     guard++;
   }
 
+  const totalDays = timeline.length;
+  const violatesWork = workLeaveDays >= 3;
+  const violatesTotal = workLeaveDays >= 1 && totalDays >= 4;
+  const isAlert = violatesWork || violatesTotal;
+  const reasons = [];
+  if (violatesWork) reasons.push('ลาวันทำงานติดกัน ' + workLeaveDays + ' วัน (เกิน 2 วัน)');
+  if (violatesTotal) reasons.push('หยุดต่อเนื่องรวมวันหยุด ' + totalDays + ' วัน (เกิน 3 วัน)');
+
   return {
-    consecutiveDays: timeline.length,
-    isAlert: timeline.length >= 3,
-    summaryText: timeline.length >= 3 ? ('หยุดต่อเนื่อง ' + timeline.length + ' วัน: ' + timeline.join(' → ')) : ''
+    consecutiveDays: totalDays,
+    workLeaveDays: workLeaveDays,
+    isAlert: isAlert,
+    summaryText: isAlert ? ('ฝ่าฝืนกฎลาต่อเนื่อง — ' + reasons.join(' และ ') + ': ' + timeline.join(' → ') + ' (มีผลหักค่าประจำตำแหน่ง)') : ''
   };
 }
 

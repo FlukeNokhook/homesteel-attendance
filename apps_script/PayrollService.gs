@@ -302,7 +302,28 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
       const baseSalaryCol = calcSheet.getRange(2, 6, lastRow - 1, 1).getValues(); // F: ฐานเงินเดือน
       const statsGrid = calcSheet.getRange(2, 7, lastRow - 1, 5).getValues();   // G-K
       const diligenceCol = calcSheet.getRange(2, 16, lastRow - 1, 1).getValues(); // P: เบี้ยขยัน
+      const posAllowCol = calcSheet.getRange(2, 17, lastRow - 1, 1).getValues();  // Q: ค่าประจำตำแหน่ง
       const pvdCol = calcSheet.getRange(2, 21, lastRow - 1, 1).getValues();       // U: % PVD
+
+      // เก็บวันที่ลาป่วยแบบมีใบรับรองแพทย์ (SICK_WITH_CERT) ต่อพนักงาน (ยกเว้นไม่ถือว่าผิดกฎลาต่อเนื่อง)
+      const certSickByCode = {};
+      repoReadAll(SHEETS.LEAVE).rows.forEach(lv => {
+        if (String(lv.leave_type || '') !== 'ลาป่วย' || String(lv.sub_type || '') !== 'SICK_WITH_CERT') return;
+        const stLv = String(lv.status || '').toUpperCase();
+        if (stLv === 'REJECTED' || stLv === 'CANCELLED' || stLv === 'ACKNOWLEDGED_UNPAID') return;
+        const eRec = repoFindEmployeeById(lv.employee_id);
+        const ck = normEmpCode((eRec && (eRec.code || eRec.employee_id)) || lv.employee_id);
+        if (!ck) return;
+        if (!certSickByCode[ck]) certSickByCode[ck] = new Set();
+        const sd = new Date(String(lv.start_date) + 'T00:00:00+07:00');
+        const ed = new Date(String(lv.end_date || lv.start_date) + 'T00:00:00+07:00');
+        let g = 0;
+        while (sd <= ed && g < 60) {
+          certSickByCode[ck].add(Utilities.formatDate(sd, TIMEZONE, 'yyyy-MM-dd'));
+          sd.setDate(sd.getDate() + 1);
+          g++;
+        }
+      });
       const uniformCol = calcSheet.getRange(2, 23, lastRow - 1, 1).getValues();   // W: หักชุดยูนิฟอร์ม
       const otherDedCol = calcSheet.getRange(2, 26, lastRow - 1, 1).getValues();  // Z: เงินหักอื่นๆ (ลืมสแกน)
       const forbidCol = calcSheet.getRange(2, 27, lastRow - 1, 1).getValues();    // AA: หักขาดวันห้ามหยุด
@@ -364,8 +385,10 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
         const missedPenalty = st.missingScanCount > 0 ? -(st.missingScanCount * 10) : 0;
         otherDedCol[i][0] = missedPenalty;
 
-        // 3) หักขาดวันห้ามหยุดอัตโนมัติ (หยุดติดกัน >= 3 วัน -> ตั้งแต่วันที่ 3 หักรวม 3 เท่า)
-        const forbid = computeForbidAbsentDeduction(st.days, baseSalary);
+        // 3) ตรวจกฎลา/หยุดต่อเนื่อง (วันทำงานติดกัน >= 3 วัน หรือ รวมวันหยุดติดกัน >= 4 วัน; ยกเว้นลาป่วยมีใบรับรองแพทย์)
+        // หากฝ่าฝืน -> หักค่าประจำตำแหน่งทั้งก้อน (ถ้าไม่มีค่าประจำตำแหน่ง = ไม่หักเพิ่ม)
+        const posAllowance = Number(posAllowCol[i][0]) || 0;
+        const forbid = computeForbidAbsentDeduction(st.days, posAllowance, certSickByCode[code]);
         forbidCol[i][0] = forbid.deductAmount;
 
         monthlyLogs.push({
@@ -1462,36 +1485,63 @@ function getPrevMonthDiligenceStreaks(yearMonth) {
 }
 
 /**
- * หักขาดวันห้ามหยุด: หยุด/ลา/ขาดติดต่อกัน >= 3 วันทำงาน -> ตั้งแต่วันที่ 3 หักรวม 3 เท่าของค่าแรงรายวัน
- * (ถ้าวันนั้นเป็นวันขาดที่คอลัมน์ S หักไปแล้ว 1 เท่า ให้หักเพิ่มที่ AA อีก 2 เท่า; ถ้าเป็นวันลา ให้หัก 3 เท่าที่ AA)
+ * ตรวจการฝ่าฝืนกฎลาหยุดต่อเนื่องตามกฎบริษัท (ต้องผ่านทั้ง 2 เงื่อนไข):
+ * - ข้อ 1: ห้ามลา/ขาดวันทำงานติดต่อกันเกิน 2 วัน (ตั้งแต่ 3 วันทำงานขึ้นไป = ผิดกฎ)
+ * - ข้อ 2: นับรวมวันลา/ขาด + วันอาทิตย์ + วันหยุดนักขัตฤกษ์ที่อยู่ติดกัน (ก่อน/ระหว่าง/หลัง) ต้องไม่เกิน 3 วัน (ตั้งแต่ 4 วันขึ้นไป = ผิดกฎ)
+ * - ข้อยกเว้น: ลาป่วยที่มีใบรับรองแพทย์ตัวจริง (certifiedSickDates) ไม่นับเป็นวันฝ่าฝืน
+ * - บทลงโทษ: หักเงินค่าประจำตำแหน่งทั้งก้อน (ถ้าไม่มีค่าประจำตำแหน่ง = ไม่หักเพิ่ม)
  */
-function computeForbidAbsentDeduction(empDailyRows, baseSalary) {
-  if (!empDailyRows || !empDailyRows.length || !baseSalary) return { daysCount: 0, deductAmount: 0 };
+function computeForbidAbsentDeduction(empDailyRows, positionAllowance, certifiedSickDates) {
+  if (!empDailyRows || !empDailyRows.length) return { daysCount: 0, deductAmount: 0 };
   const sorted = empDailyRows.slice().sort((a, b) => String(a.work_date).localeCompare(String(b.work_date)));
-  const dailyWage = baseSalary / 30;
-  let streak = 0;
-  let forbidDays = 0;
-  let totalDeduct = 0;
+  const certSet = certifiedSickDates || new Set();
+
+  let workOffCount = 0;
+  let totalContiguous = 0;
+  let violatedDays = 0;
+  let violated = false;
+
+  const flushBlock = () => {
+    if (workOffCount >= 3 || (workOffCount >= 1 && totalContiguous >= 4)) {
+      violated = true;
+      violatedDays += workOffCount;
+    }
+    workOffCount = 0;
+    totalContiguous = 0;
+  };
 
   sorted.forEach(r => {
     const st = String(r.status || '').toUpperCase();
-    if (st === 'OFF' || st === 'UPCOMING') return; // วันหยุดประจำสัปดาห์/นักขัตฯ ไม่ตัดและไม่นับเพิ่ม
+    const wd = String(r.work_date || '').trim();
+    if (st === 'UPCOMING') {
+      flushBlock();
+      return;
+    }
+    if (st === 'OFF') {
+      // วันอาทิตย์/นักขัตฤกษ์ นับรวมช่วงหยุดต่อเนื่อง (ข้อ 2) แต่ไม่นับเป็นวันทำงานที่ลา (ข้อ 1)
+      totalContiguous++;
+      return;
+    }
+    if (certSet.has(wd)) {
+      // ยกเว้นกรณีเจ็บป่วยมีใบรับรองแพทย์ตัวจริง -> ปิดช่วงเดิม ไม่นับเป็นวันฝ่าฝืน
+      flushBlock();
+      return;
+    }
     const absMin = Number(r.absent_min || 0);
     const leaveHrs = Number(r.leave_hours || 0);
     const isDayOff = (absMin >= 240) || (leaveHrs >= 4); // หยุด/ลา/ขาดอย่างน้อยครึ่งวันขึ้นไป
     if (isDayOff) {
-      streak++;
-      if (streak >= 3) {
-        forbidDays++;
-        const alreadyDeductedRatio = Math.min(1, absMin / 480); // คอลัมน์ S หักไปแล้วเท่าไหร่ของวัน (0..1)
-        const extraMultiplier = Math.max(0, 3 - alreadyDeductedRatio);
-        totalDeduct += dailyWage * extraMultiplier;
-      }
+      workOffCount++;
+      totalContiguous++;
     } else {
-      streak = 0;
+      flushBlock();
     }
   });
-  return { daysCount: forbidDays, deductAmount: totalDeduct > 0 ? -round2(totalDeduct) : 0 };
+  flushBlock();
+
+  const posAmt = Math.max(0, Number(positionAllowance) || 0);
+  const deductAmount = (violated && posAmt > 0) ? -round2(posAmt) : 0;
+  return { daysCount: violatedDays, deductAmount: deductAmount };
 }
 
 function upsertPayrollMonthlyLogs(yearMonth, logs) {

@@ -219,6 +219,10 @@ function addDaysIso(isoDate, days) {
 
 function checkClientConsecutive(startDate, endDate, leaveType) {
   if (!startDate) return '';
+  // ยกเว้น ลาอบรม และ ลาป่วยที่แนบใบรับรองแพทย์ตัวจริงแล้ว
+  if (leaveType === 'ลาอบรม') return '';
+  if (leaveType === 'ลาป่วย' && ATTACHMENT) return '';
+
   const hMap = DATA.holidays || {};
   const isOff = ds => (new Date(ds + 'T00:00:00').getDay() === 0) || !!hMap[ds];
   const dayMap = {};
@@ -230,33 +234,44 @@ function checkClientConsecutive(startDate, endDate, leaveType) {
       guard++;
     }
   };
-  (DATA.leaves || []).filter(l => !['REJECTED', 'CANCELLED'].includes(String(l.status).toUpperCase()))
-    .forEach(l => addRange(String(l.start_date), String(l.end_date || l.start_date), l.leave_type));
+  (DATA.leaves || []).filter(l => {
+    if (['REJECTED', 'CANCELLED'].includes(String(l.status).toUpperCase())) return false;
+    if (l.leave_type === 'ลาอบรม') return false;
+    if (l.leave_type === 'ลาป่วย' && String(l.sub_type) === 'SICK_WITH_CERT') return false;
+    return true;
+  }).forEach(l => addRange(String(l.start_date), String(l.end_date || l.start_date), l.leave_type));
   addRange(startDate, endDate || startDate, leaveType || 'ลา');
 
-  const shiftWork = (ds, delta) => {
-    let cur = ds;
-    for (let i = 0; i < 14; i++) {
-      cur = addDaysIso(cur, delta);
-      if (!isOff(cur)) return cur;
-    }
-    return ds;
-  };
-
-  let cStart = startDate, cEnd = endDate || startDate;
-  while (true) { const p = shiftWork(cStart, -1); if (dayMap[p]) cStart = p; else break; }
-  while (true) { const n = shiftWork(cEnd, 1); if (dayMap[n]) cEnd = n; else break; }
+  // ขยายไปข้างหลังและข้างหน้าครอบคลุมทั้งวันลา + วันอาทิตย์ + วันหยุดนักขัตฤกษ์ที่ติดกันทั้งหมด
+  let cStart = startDate, gB = 0;
+  while (gB < 30) {
+    const p = addDaysIso(cStart, -1);
+    if (dayMap[p] || isOff(p)) { cStart = p; gB++; } else break;
+  }
+  let cEnd = endDate || startDate, gF = 0;
+  while (gF < 30) {
+    const n = addDaysIso(cEnd, 1);
+    if (dayMap[n] || isOff(n)) { cEnd = n; gF++; } else break;
+  }
 
   const timeline = [];
+  let workLeaveDays = 0;
   let cur = cStart, guard = 0;
   while (cur <= cEnd && guard < 60) {
     const shortD = cur.slice(8, 10) + '/' + cur.slice(5, 7);
-    if (dayMap[cur]) timeline.push(`${shortD} ${dayMap[cur]}`);
+    if (dayMap[cur]) { workLeaveDays++; timeline.push(`${shortD} ${dayMap[cur]}`); }
     else if (isOff(cur)) timeline.push(`${shortD} (${hMap[cur] ? 'วันหยุด:' + hMap[cur] : 'วันหยุดอาทิตย์'})`);
     cur = addDaysIso(cur, 1);
     guard++;
   }
-  return timeline.length >= 3 ? `หยุดต่อเนื่อง ${timeline.length} วัน: ${timeline.join(' → ')}` : '';
+  const totalDays = timeline.length;
+  const violatesWork = workLeaveDays >= 3;
+  const violatesTotal = workLeaveDays >= 1 && totalDays >= 4;
+  if (!violatesWork && !violatesTotal) return '';
+  const reasons = [];
+  if (violatesWork) reasons.push(`ลาวันทำงานติดกัน ${workLeaveDays} วัน (เกิน 2 วัน)`);
+  if (violatesTotal) reasons.push(`หยุดต่อเนื่องรวมวันหยุด ${totalDays} วัน (เกิน 3 วัน)`);
+  return `ฝ่าฝืนกฎลาต่อเนื่อง — ${reasons.join(' และ ')}: ${timeline.join(' → ')} (มีผลหักค่าประจำตำแหน่ง ยกเว้นลาป่วยที่มีใบรับรองแพทย์ตัวจริง)`;
 }
 
 function nextWorkingDayIso(isoDate) {
@@ -336,10 +351,13 @@ function updateLeaveForm() {
     banner.innerHTML = `${monthStatus}<br>สิทธิ์ลาป่วยปีนี้คงเหลือ: <b>${q.sickRemainingYear ?? 30}</b> / ${q.sickLimit ?? 30} วัน<br><span class="hint">${dateNote}</span>${warn}`;
     banner.classList.remove('hidden');
   } else if (type === 'ลากิจ') {
+    const warnQuota = (q.personalRemaining !== undefined && Number(q.personalRemaining) <= 0)
+      ? `<div style="margin-top:6px; padding:7px 10px; border-radius:8px; background:#fee2e2; color:#991b1b; font-weight:600;">⚠️ สิทธิ์ลากิจปีนี้หมดแล้ว — ยังกดส่งได้ แต่วันดังกล่าวจะถือเป็นวันขาดงาน ไม่นับชั่วโมงทำงาน และหักเงินเดือนอัตโนมัติครับ</div>`
+      : '';
     const warn8h = isPersonalUnder8h
       ? `<div style="margin-top:6px; padding:7px 10px; border-radius:8px; background:#fee2e2; color:#991b1b; font-weight:600;">⚠️ แจ้งล่วงหน้าน้อยกว่า 8 ชม. — ยังกดส่งได้ แต่วันดังกล่าวจะถือเป็นวันขาดงาน ไม่นับชั่วโมงทำงาน และมีผลต่อการคิดเงินเดือนครับ</div>`
       : `<div class="hint" style="margin-top:4px;">⏰ ลากิจต้องแจ้งล่วงหน้าอย่างน้อย 8 ชั่วโมง • บันทึกทันทีและแจ้งหัวหน้ารับทราบ</div>`;
-    banner.innerHTML = `สิทธิ์ลากิจปีนี้คงเหลือ: <b>${q.personalRemaining ?? 3}</b> / ${q.personalLimit ?? 3} วัน${warn8h}`;
+    banner.innerHTML = `สิทธิ์ลากิจปีนี้คงเหลือ: <b>${q.personalRemaining ?? 3}</b> / ${q.personalLimit ?? 3} วัน${warnQuota}${warn8h}`;
     banner.classList.remove('hidden');
   } else if (type === 'ลาพักร้อน') {
     banner.innerHTML = `🌴 สิทธิ์ลาพักร้อนของคุณปีนี้คงเหลือ: <b>${q.vacationRemaining ?? 6}</b> / ${q.vacationLimit ?? 6} วัน<br><span class="hint">ลาพักร้อนต้องยื่นล่วงหน้าอย่างน้อย 3 วัน (ตั้งแต่ ${esc(thaiDate(minAdvance3))}) แบบเต็มวันเท่านั้น และรอหัวหน้าอนุมัติ</span>`;
@@ -384,6 +402,7 @@ async function onFileChange() {
     $('uploadImg').src = ATTACHMENT;
     $('uploadEmpty').classList.add('hidden');
     $('uploadPreview').classList.remove('hidden');
+    updateLeaveForm();
   } catch (e) { toast('อ่านรูปไม่สำเร็จ ลองใหม่นะครับ', true); clearFile(); }
 }
 
@@ -393,6 +412,7 @@ function clearFile(e) {
   $('leaveFile').value = '';
   $('uploadEmpty').classList.remove('hidden');
   $('uploadPreview').classList.add('hidden');
+  updateLeaveForm();
 }
 
 function compressImage(file) {
@@ -434,7 +454,7 @@ async function submitLeave(e) {
   const consecWarn = checkClientConsecutive(start, end, radioVal('leaveType'));
   if (consecWarn) {
     const ok = await sheet({
-      title: '⚠️ แจ้งเตือนการหยุดต่อเนื่องตั้งแต่ 3 วันขึ้นไป',
+      title: '⚠️ แจ้งเตือนฝ่าฝืนกฎการลาหยุดต่อเนื่อง',
       body: `${consecWarn}\n\nระบบจะบันทึกใบลาและส่งแจ้งเตือนนี้ให้หัวหน้างานพิจารณา คุณต้องการยืนยันส่งใบลาหรือไม่?`,
       confirmText: 'ยืนยันส่งใบลา',
       confirmClass: 'btn-primary'

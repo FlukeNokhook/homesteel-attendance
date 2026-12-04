@@ -183,8 +183,8 @@ function isEffectiveLeave(l) {
   const flags = String(l.flags || '');
   if (l.leave_type === 'ลาพักร้อน') return st === 'APPROVED';
   if (st === 'REJECTED' || st === 'CANCELLED' || st === 'ACKNOWLEDGED_UNPAID') return false;
-  // ลากิจที่แจ้งล่วงหน้าน้อยกว่า 8 ชม. -> ถือเป็นวันขาดงาน ไม่นับชั่วโมงทำงาน
-  if (l.leave_type === 'ลากิจ' && flags.indexOf('PERSONAL_UNDER_8H_UNPAID') !== -1) return false;
+  // ลากิจที่แจ้งล่วงหน้าน้อยกว่า 8 ชม. หรือเกินโควตาประจำปี (3 วัน/ปี) -> ถือเป็นวันขาดงาน ไม่นับชั่วโมงทำงาน
+  if (l.leave_type === 'ลากิจ' && (flags.indexOf('PERSONAL_UNDER_8H_UNPAID') !== -1 || flags.indexOf('PERSONAL_LIMIT_EXCEEDED') !== -1)) return false;
   // ลาป่วยไม่มีใบรับรองแพทย์ครั้งที่ 2+ ที่เลยกำหนดวันที่ 30 ของเดือนนั้นแล้ว -> ไม่นับชั่วโมงทำงาน
   if (st === 'WAITING_MEDICAL_CERT' && todayStr() > getMedCertDeadline(l.start_date)) return false;
   return true;
