@@ -2491,12 +2491,16 @@
           <div class="pay-box pay-box-earn">
             <div class="pay-box-head">
               <div class="pay-box-title"><span>🟢 รายได้</span><span id="liveEarnTotal">0.00 ฿</span></div>
-              <div class="pay-box-sub">ช่องสีขาวแก้ไขได้ • ช่องสีเทาคำนวณอัตโนมัติ</div>
+              <div class="pay-box-sub">ช่องสีขาวแก้ไขได้ • ช่องสีเทาคำนวณอัตโนมัติ (เรียงตรงตามสลิป)</div>
             </div>
             <div class="pay-field">
               <label>ฐานเงินเดือน</label>
               <input id="piSalary" type="number" step="0.01" min="0" value="${Number(e.base_salary) || 0}" oninput="updatePayrollLive()" />
             </div>
+            <div class="pay-field"><label class="card-sub">OTx1.5 (อัตโนมัติ)</label><div id="piOtAuto" class="pay-auto-val">${fmtBaht(e.ot_baht)}</div></div>
+            <div class="pay-field"><label class="card-sub">ค่าคอมมิชชั่น</label><div class="pay-auto-val">${fmtBaht(e.commission)}</div></div>
+            <div class="pay-field"><label class="card-sub">ค่าวัดหน้างาน</label><div class="pay-auto-val">${fmtBaht(e.measurement)}</div></div>
+            <div class="pay-field"><label class="card-sub">ค่าหาโครง</label><div class="pay-auto-val">${fmtBaht(e.frame_bonus)}</div></div>
             <div class="pay-field">
               <div>
                 <label>เบี้ยขยัน</label>
@@ -2510,52 +2514,48 @@
               <input id="piDil" type="number" step="1" min="0" value="${Number(e.diligence) || 0}" oninput="updatePayrollLive()" />
             </div>
             <div class="pay-field">
-              <label>ค่าประจำตำแหน่ง</label>
+              <label>ค่าประจำตำแหน่งงาน</label>
               <input id="piPos" type="number" step="0.01" min="0" value="${Number(e.position_allowance) || 0}" oninput="updatePayrollLive()" />
             </div>
             <div class="pay-field">
-              <label>เงินพิเศษ / มือถือ</label>
+              <label>เงินพิเศษ / เงินเพิ่มค่ามือถือ</label>
               <input id="piPhone" type="number" step="0.01" min="0" value="${Number(e.phone_allowance) || 0}" oninput="updatePayrollLive()" />
             </div>
-            <div class="pay-field"><label class="card-sub">OT (อัตโนมัติ)</label><div id="piOtAuto" class="pay-auto-val">${fmtBaht(e.ot_baht)}</div></div>
-            <div class="pay-field"><label class="card-sub">ค่าคอมมิชชั่น</label><div class="pay-auto-val">${fmtBaht(e.commission)}</div></div>
-            <div class="pay-field"><label class="card-sub">ค่าวัดหน้างาน</label><div class="pay-auto-val">${fmtBaht(e.measurement)}</div></div>
-            <div class="pay-field"><label class="card-sub">ค่าหาโครง</label><div class="pay-auto-val">${fmtBaht(e.frame_bonus)}</div></div>
           </div>
 
           <div class="pay-box pay-box-ded">
             <div class="pay-box-head">
               <div class="pay-box-title"><span>🔴 รายการหัก</span><span id="liveDedTotal">0.00 ฿</span></div>
-              <div class="pay-box-sub">กรอกเลขปกติ ไม่ต้องใส่เครื่องหมายลบ (-)</div>
+              <div class="pay-box-sub">กรอกเลขปกติ ไม่ต้องใส่เครื่องหมายลบ (-) (เรียงตรงตามสลิป)</div>
             </div>
+            <div class="pay-field"><label class="card-sub">หักขาดงาน (อัตโนมัติ)</label><div id="piAbsAuto" class="pay-auto-val">${fmtBaht(absNum(e.deduct_absent))}</div></div>
             <div class="pay-field">
-              <label>ค่าชุดยูนิฟอร์ม</label>
-              <input id="piUniform" type="number" step="0.01" min="0" value="${absNum(e.deduct_uniform)}" oninput="updatePayrollLive()" />
+              <label>หักขาดวันห้ามหยุด</label>
+              <input id="piForbid" type="number" step="0.01" min="0" value="${absNum(e.deduct_forbid_absent)}" oninput="updatePayrollLive()" />
             </div>
+            <div class="pay-field"><label class="card-sub">หักเงินมาทำงานสาย (อัตโนมัติ)</label><div id="piLateAuto" class="pay-auto-val">${fmtBaht(absNum(e.deduct_late))}</div></div>
             <div class="pay-field">
-              <label>ค่าสินค้า</label>
-              <input id="piGoods" type="number" step="0.01" min="0" value="${absNum(e.deduct_goods)}" oninput="updatePayrollLive()" />
-            </div>
-            <div class="pay-field">
-              <label>ค่าเสียหาย</label>
+              <label>หักค่าเสียหายจากการทำงาน</label>
               <input id="piDmg" type="number" step="0.01" min="0" value="${absNum(e.deduct_damage)}" oninput="updatePayrollLive()" />
             </div>
             <div class="pay-field">
-              <label>หักอื่นๆ / ลืมสแกน</label>
-              <input id="piOther" type="number" step="0.01" min="0" value="${absNum(e.deduct_other)}" oninput="updatePayrollLive()" />
+              <label>หักค่าชุดยูนิฟอร์ม</label>
+              <input id="piUniform" type="number" step="0.01" min="0" value="${absNum(e.deduct_uniform)}" oninput="updatePayrollLive()" />
             </div>
             <div class="pay-field">
-              <label>ขาดวันห้ามหยุด</label>
-              <input id="piForbid" type="number" step="0.01" min="0" value="${absNum(e.deduct_forbid_absent)}" oninput="updatePayrollLive()" />
+              <label>หักค่าซื้อสินค้า + สวัสดิการ</label>
+              <input id="piGoods" type="number" step="0.01" min="0" value="${absNum(e.deduct_goods)}" oninput="updatePayrollLive()" />
             </div>
+            <div class="pay-field"><label class="card-sub">หักกองทุนสำรองเลี้ยงชีพ (PVD)</label><div id="piPvdAuto" class="pay-auto-val">${fmtBaht(absNum(e.deduct_pvd))}</div></div>
+            <div class="pay-field"><label class="card-sub">หักประกันสังคม 5%</label><div id="piSsoAuto" class="pay-auto-val">${fmtBaht(absNum(e.sso))}</div></div>
             <div class="pay-field">
-              <label>ภาษี (PND 1)</label>
+              <label>หักภาษี (ภ.ง.ด.1)</label>
               <input id="piTax" type="number" step="0.01" min="0" value="${absNum(e.tax)}" oninput="updatePayrollLive()" />
             </div>
-            <div class="pay-field"><label class="card-sub">ขาดงาน (อัตโนมัติ)</label><div id="piAbsAuto" class="pay-auto-val">${fmtBaht(absNum(e.deduct_absent))}</div></div>
-            <div class="pay-field"><label class="card-sub">มาสาย (อัตโนมัติ)</label><div id="piLateAuto" class="pay-auto-val">${fmtBaht(absNum(e.deduct_late))}</div></div>
-            <div class="pay-field"><label class="card-sub">กองทุนสำรองฯ PVD</label><div id="piPvdAuto" class="pay-auto-val">${fmtBaht(absNum(e.deduct_pvd))}</div></div>
-            <div class="pay-field"><label class="card-sub">ประกันสังคม 5%</label><div id="piSsoAuto" class="pay-auto-val">${fmtBaht(absNum(e.sso))}</div></div>
+            <div class="pay-field">
+              <label>หักสวัสดิการอื่นๆ / ลืมสแกน</label>
+              <input id="piOther" type="number" step="0.01" min="0" value="${absNum(e.deduct_other)}" oninput="updatePayrollLive()" />
+            </div>
           </div>
         </div>
 
