@@ -1388,7 +1388,9 @@ function saveEmployeeAdmin(payload, actor) {
     throw new Error('รหัสสแกนนิ้ว (fingerprint_id) ' + fpId + ' ซ้ำกับพนักงานคนอื่นครับ');
   }
 
-  const pvdPct = Math.max(0, Math.min(15, Number(payload.pvd_rate) || 0));
+  const pvdPct = (payload.pvd_rate !== undefined && String(payload.pvd_rate).trim() !== '')
+    ? Math.max(0, Math.min(15, Number(payload.pvd_rate) || 0))
+    : (target && target.pvd_rate !== undefined && String(target.pvd_rate).trim() !== '' ? Math.max(0, Math.min(15, Number(target.pvd_rate) || 0)) : 0);
   const uniPaid = Math.max(0, Number(payload.uniform_deposit_paid) || 0);
   const uniMonthly = Math.max(0, Number(payload.uniform_monthly_deduct) || 0);
   const rec = {
@@ -2730,4 +2732,84 @@ function upsertPvdLedgerForMonth(yearMonth, actor) {
   SpreadsheetApp.flush();
   repoClearCache();
   return { ok: true, saved: saved };
+}
+
+/**
+ * ดึงข้อมูล PVD_Ledger ทั้งหมดสำหรับหน้า Dashboard สรุปยอดสะสมกองทุนสำรองเลี้ยงชีพ (รายคน & รายเดือน)
+ */
+function getPvdDashboardData() {
+  ensurePvdLedgerSheet();
+  const ledgerRows = repoReadAll(SHEETS.PVD_LEDGER).rows;
+  const empRows = repoReadAll(SHEETS.EMPLOYEES).rows;
+  const empByCode = {};
+  empRows.forEach(e => {
+    const k = normEmpCode(e.code);
+    if (k) empByCode[k] = e;
+  });
+
+  const rows = [];
+  const yearSet = {};
+  const empMap = {};
+
+  ledgerRows.forEach(r => {
+    const ym = String(r.year_month || '').trim();
+    if (!/^\d{4}-\d{2}$/.test(ym)) return;
+    const yr = ym.slice(0, 4);
+    const rawCode = String(r.code || '').trim();
+    const normCode = normEmpCode(rawCode);
+    if (!normCode) return;
+
+    const empRec = empByCode[normCode] || null;
+    const isActive = !!(empRec && String(empRec.status || 'ACTIVE').trim().toUpperCase() === 'ACTIVE');
+    const dispName = empRec ? (String(empRec.name || '').trim() || String(r.name || '').trim()) : String(r.name || '').trim();
+    const dispNick = empRec ? String(empRec.nickname || '').trim() : '';
+    const dispCode = empRec ? (String(empRec.code || '').trim() || rawCode) : rawCode;
+    const empAmt = round2(Number(r.emp_contribution) || 0);
+    const coAmt = round2(Number(r.company_contribution) || 0);
+    const totAmt = round2((Number(r.total) || 0) || (empAmt + coAmt));
+
+    yearSet[yr] = true;
+    if (!empMap[normCode]) {
+      empMap[normCode] = {
+        norm_code: normCode,
+        code: dispCode,
+        name: dispName || normCode,
+        nickname: dispNick,
+        is_active: isActive
+      };
+    }
+
+    rows.push({
+      year_month: ym,
+      year: yr,
+      installment: Number(r.installment) || 0,
+      code: dispCode,
+      norm_code: normCode,
+      name: dispName || normCode,
+      nickname: dispNick,
+      is_active: isActive,
+      emp_contribution: empAmt,
+      company_contribution: coAmt,
+      total: totAmt,
+      source: String(r.source || '').trim()
+    });
+  });
+
+  rows.sort((a, b) => {
+    if (a.year_month !== b.year_month) return a.year_month < b.year_month ? 1 : -1;
+    return a.norm_code < b.norm_code ? -1 : (a.norm_code > b.norm_code ? 1 : 0);
+  });
+
+  const years = Object.keys(yearSet).sort((a, b) => (a < b ? 1 : -1));
+  const employees = Object.keys(empMap).map(k => empMap[k]).sort((a, b) => {
+    if (a.is_active !== b.is_active) return a.is_active ? -1 : 1;
+    return a.code < b.code ? -1 : (a.code > b.code ? 1 : 0);
+  });
+
+  return {
+    ok: true,
+    rows: rows,
+    years: years,
+    employees: employees
+  };
 }

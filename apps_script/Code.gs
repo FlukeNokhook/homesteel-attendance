@@ -422,3 +422,8 @@ function adminImportPvdLedgerCsv(adminSecret, csvText) {
   verifyAdminSecret(adminSecret);
   return withScriptLock(() => importPvdLedgerCsv(csvText, 'ADMIN'));
 }
+
+function adminGetPvdDashboard(adminSecret) {
+  verifyAdminSecret(adminSecret);
+  return getPvdDashboardData();
+}

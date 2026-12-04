@@ -779,26 +779,61 @@
         <!-- Sub-tab 5: Provident Fund (กองทุนสำรองฯ PVD) -->
         <div id="psub-pvd" class="hidden">
           <div class="card">
-            <div class="card-head">
+            <div class="card-head" style="gap:10px; flex-wrap:wrap;">
               <div>
                 <h3 class="card-title">🏦 กองทุนสำรองเลี้ยงชีพ (PVD)</h3>
-                <div class="rate-bar">
-                  <span>เงื่อนไข:</span>
-                  <span class="rate-pill">อายุงานครบ 1 ปีขึ้นไป</span>
-                  <span class="rate-pill">พนักงานสะสม 1–15%</span>
-                  <span class="rate-pill">อายุสมาชิกปีแรก สมทบสูงสุด 2%</span>
-                  <span class="rate-pill">อายุสมาชิก 1 ปี+ สมทบสูงสุด 3%</span>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                  <button type="button" id="pvdViewBtnMonthly" class="subtab-btn active" onclick="switchPvdView('monthly')">⚙️ ตั้งค่า % & นำส่งประจำเดือน</button>
+                  <button type="button" id="pvdViewBtnDashboard" class="subtab-btn" onclick="switchPvdView('dashboard')">📊 Dashboard ยอดสะสม PVD</button>
                 </div>
               </div>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button class="btn btn-soft-blue btn-sm" onclick="openImportPvdModal()">📥 นำเข้าประวัติ PVD (CSV)</button>
-                <button class="btn btn-soft-green btn-sm" onclick="exportPvdCsv()">⬇️ Export ไฟล์นำส่งกองทุนฯ (CSV)</button>
-                <button class="btn btn-ghost btn-sm" onclick="loadPvdTab(true)">🔄 โหลดข้อมูล</button>
-                <button class="btn btn-primary btn-sm" onclick="savePvdTab()">💾 บันทึกอัตรา PVD</button>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:flex-start;">
+                <button class="btn btn-soft-blue btn-sm" onclick="openImportPvdModal()">📥 นำเข้าประวัติ PVD (Excel/CSV)</button>
+                <span id="pvdMonthlyActions" style="display:inline-flex; gap:6px; flex-wrap:wrap;">
+                  <button class="btn btn-soft-green btn-sm" onclick="exportPvdCsv()">⬇️ Export ไฟล์นำส่งกองทุนฯ (CSV)</button>
+                  <button class="btn btn-ghost btn-sm" onclick="loadPvdTab(true)">🔄 โหลดข้อมูล</button>
+                  <button class="btn btn-primary btn-sm" onclick="savePvdTab()">💾 บันทึกอัตรา PVD</button>
+                </span>
+                <span id="pvdDashActions" class="hidden" style="display:inline-flex; gap:6px; flex-wrap:wrap;">
+                  <button class="btn btn-ghost btn-sm" onclick="loadPvdDashboard(true)">🔄 รีเฟรช Dashboard</button>
+                </span>
               </div>
             </div>
-            <div id="pvdStats" class="stats stats-row-5" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px;"></div>
-            <div id="pvdTableWrap"></div>
+
+            <!-- View 1: Monthly Settings & Export -->
+            <div id="pvdViewMonthly">
+              <div class="rate-bar" style="margin-bottom:12px;">
+                <span>เงื่อนไข:</span>
+                <span class="rate-pill">อายุงานครบ 1 ปีขึ้นไป</span>
+                <span class="rate-pill">พนักงานสะสม 1–15%</span>
+                <span class="rate-pill">อายุสมาชิกปีแรก สมทบสูงสุด 2%</span>
+                <span class="rate-pill">อายุสมาชิก 1 ปี+ สมทบสูงสุด 3%</span>
+              </div>
+              <div id="pvdStats" class="stats stats-row-5" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px;"></div>
+              <div id="pvdTableWrap"></div>
+            </div>
+
+            <!-- View 2: Accumulated PVD Dashboard -->
+            <div id="pvdViewDashboard" class="hidden">
+              <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:12px 14px; background:#f8fafc; border:1px solid var(--border); border-radius:12px; margin-bottom:14px;">
+                <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                  <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600;">
+                    <span>ปี:</span>
+                    <select id="pvdDashYear" class="input" style="width:auto; min-width:120px; padding:6px 10px;" onchange="renderPvdDashboard()"></select>
+                  </label>
+                  <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600;">
+                    <span>พนักงาน:</span>
+                    <select id="pvdDashEmp" class="input" style="width:auto; min-width:210px; padding:6px 10px;" onchange="renderPvdDashboard()"></select>
+                  </label>
+                </div>
+                <label style="display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:600; color:#334155; cursor:pointer; user-select:none;">
+                  <input type="checkbox" id="pvdDashIncludeResigned" checked onchange="onPvdDashResignedToggle()" style="width:16px; height:16px; accent-color:var(--brand); cursor:pointer;" />
+                  <span>รวมพนักงานที่ลาออกแล้ว</span>
+                </label>
+              </div>
+              <div id="pvdDashStats" class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px;"></div>
+              <div id="pvdDashBody"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -4055,11 +4090,11 @@
       } catch (err) { toast(err.message, 'error'); }
     }
 
-    function openImportPvdModal() {
+    async function openImportPvdModal() {
       const root = $('modalRoot');
       root.innerHTML = `<div class="modal-bg"><div class="modal wide">
         <h3>📥 นำเข้าประวัติเงินสะสมกองทุนสำรองเลี้ยงชีพ (PVD)</h3>
-        <p>วางข้อมูล CSV จากไฟล์ Excel เดิม (รูปแบบ: <code>Period,Year,Month,Installment,MemberID,FullName,EmployeeContribution,EmployerContribution,Total</code>)<br>ระบบจะเก็บลงชีต <b>PVD_Ledger</b> อัตโนมัติ (วางซ้ำได้ไม่เกิดแถวซ้ำ) และรวมยอดสะสมส่วนพนักงานไปแสดงบน Pay Slip ทันทีครับ</p>
+        <p>คัดลอก (Ctrl+C) จากไฟล์ Excel เดิม หรือวางข้อมูล CSV (รูปแบบ: <code>Period,Year,Month,Installment,MemberID,FullName,EmployeeContribution,EmployerContribution,Total</code>)<br>ระบบจะเก็บลงชีต <b>PVD_Ledger</b> อัตโนมัติ (วางซ้ำได้ไม่เกิดแถวซ้ำ) และรวมยอดสะสมไปแสดงบน Pay Slip และ Dashboard ทันทีครับ</p>
         <textarea id="pvdCsvInput" class="textarea mono" rows="10" placeholder="2024-03-01,2024,3,1,0101001,นางรัศมี ปัทม์ทุม,1260,540,1800"></textarea>
         <div class="modal-actions">
           <button class="btn btn-ghost" id="pvdImpCancel">ยกเลิก</button>
@@ -4070,15 +4105,349 @@
       root.querySelector('.modal-bg').onclick = e => { if (e.target.classList.contains('modal-bg')) root.innerHTML = ''; };
       $('pvdImpGo').onclick = async () => {
         const txt = $('pvdCsvInput').value.trim();
-        if (!txt) { toast('กรุณาวางข้อมูล CSV ก่อนนำเข้าครับ', 'error'); return; }
+        if (!txt) { toast('กรุณาวางข้อมูลก่อนนำเข้าครับ', 'error'); return; }
         root.innerHTML = '';
         try {
           const res = await call('adminImportPvdLedgerCsv', txt);
           toast(`นำเข้าประวัติ PVD สำเร็จ! เพิ่มใหม่ ${res.inserted} แถว / อัปเดต ${res.updated} แถว`, 'success');
+          PVD_DASH_CACHE = null;
           await loadPayroll();
           loadPvdTab(false);
+          if (PVD_VIEW === 'dashboard') loadPvdDashboard(true);
         } catch (err) { toast(err.message, 'error'); }
       };
+    }
+
+    let PVD_VIEW = 'monthly';
+    let PVD_DASH_CACHE = null;
+    let PVD_DASH_EXPANDED_YM = {};
+
+    function switchPvdView(view) {
+      PVD_VIEW = view === 'dashboard' ? 'dashboard' : 'monthly';
+      $('pvdViewBtnMonthly').classList.toggle('active', PVD_VIEW === 'monthly');
+      $('pvdViewBtnDashboard').classList.toggle('active', PVD_VIEW === 'dashboard');
+      $('pvdViewMonthly').classList.toggle('hidden', PVD_VIEW !== 'monthly');
+      $('pvdViewDashboard').classList.toggle('hidden', PVD_VIEW !== 'dashboard');
+      $('pvdMonthlyActions').classList.toggle('hidden', PVD_VIEW !== 'monthly');
+      $('pvdDashActions').classList.toggle('hidden', PVD_VIEW !== 'dashboard');
+      if (PVD_VIEW === 'dashboard') loadPvdDashboard(false);
+    }
+
+    async function loadPvdDashboard(forceReload) {
+      try {
+        if (forceReload || !PVD_DASH_CACHE) {
+          $('pvdDashBody').innerHTML = '<div style="text-align:center; padding:32px; color:var(--muted);">กำลังโหลดข้อมูลประวัติ PVD...</div>';
+          PVD_DASH_CACHE = await call('adminGetPvdDashboard');
+          populatePvdDashFilters();
+        }
+        renderPvdDashboard();
+      } catch (err) {
+        $('pvdDashBody').innerHTML = emptyState('⚠️', err.message || 'โหลดข้อมูล PVD Dashboard ไม่สำเร็จ');
+      }
+    }
+
+    function populatePvdDashFilters() {
+      const data = PVD_DASH_CACHE || { years: [], employees: [] };
+      const yrSel = $('pvdDashYear');
+      const prevYr = yrSel.value || 'ALL';
+      yrSel.innerHTML = `<option value="ALL">ทุกปี (สะสมทั้งหมด)</option>` +
+        (data.years || []).map(y => `<option value="${esc(y)}">ปี พ.ศ. ${Number(y) + 543} (${esc(y)})</option>`).join('');
+      if ([...yrSel.options].some(o => o.value === prevYr)) yrSel.value = prevYr;
+      refreshPvdDashEmpOptions();
+    }
+
+    function refreshPvdDashEmpOptions() {
+      const data = PVD_DASH_CACHE || { employees: [] };
+      const incResigned = $('pvdDashIncludeResigned').checked;
+      const empSel = $('pvdDashEmp');
+      const prevEmp = empSel.value || 'ALL';
+      const emps = (data.employees || []).filter(e => incResigned || e.is_active);
+      empSel.innerHTML = `<option value="ALL">พนักงานทุกคน (${emps.length} คน)</option>` +
+        emps.map(e => {
+          const nick = e.nickname && e.nickname !== e.name ? ` (${e.nickname})` : '';
+          const tag = e.is_active ? '' : ' [ลาออกแล้ว]';
+          return `<option value="${esc(e.norm_code)}">${esc(e.name)}${esc(nick)}${tag}</option>`;
+        }).join('');
+      if ([...empSel.options].some(o => o.value === prevEmp)) empSel.value = prevEmp;
+      else empSel.value = 'ALL';
+    }
+
+    function onPvdDashResignedToggle() {
+      refreshPvdDashEmpOptions();
+      renderPvdDashboard();
+    }
+
+    function selectPvdDashEmp(normCode) {
+      $('pvdDashEmp').value = normCode || 'ALL';
+      renderPvdDashboard();
+    }
+
+    function togglePvdDashMonth(ym) {
+      PVD_DASH_EXPANDED_YM[ym] = !PVD_DASH_EXPANDED_YM[ym];
+      renderPvdDashboard();
+    }
+
+    function renderPvdDashboard() {
+      const data = PVD_DASH_CACHE;
+      if (!data || !data.rows || !data.rows.length) {
+        $('pvdDashStats').innerHTML = '';
+        $('pvdDashBody').innerHTML = emptyState('📊', 'ยังไม่มีข้อมูลในชีต PVD_Ledger — กด "📥 นำเข้าประวัติ PVD (Excel/CSV)" ด้านบนเพื่อนำเข้าข้อมูลเก่าได้เลยครับ');
+        return;
+      }
+
+      const selYear = $('pvdDashYear').value || 'ALL';
+      const selEmp = $('pvdDashEmp').value || 'ALL';
+      const incResigned = $('pvdDashIncludeResigned').checked;
+
+      const filtered = data.rows.filter(r => {
+        if (!incResigned && !r.is_active) return false;
+        if (selYear !== 'ALL' && r.year !== selYear) return false;
+        if (selEmp !== 'ALL' && r.norm_code !== selEmp) return false;
+        return true;
+      });
+
+      let totEmp = 0, totCo = 0, totAll = 0;
+      const ymSet = new Set();
+      const empSet = new Set();
+      filtered.forEach(r => {
+        totEmp += r.emp_contribution;
+        totCo += r.company_contribution;
+        totAll += r.total;
+        ymSet.add(r.year_month);
+        empSet.add(r.norm_code);
+      });
+
+      $('pvdDashStats').innerHTML = [
+        statCard('👤', 'var(--red-soft)', 'สะสมพนักงานรวม', fmtBaht(totEmp), 'บาท'),
+        statCard('🏢', 'var(--brand-soft)', 'สมทบบริษัทรวม', fmtBaht(totCo), 'บาท'),
+        statCard('🏦', 'var(--green-soft)', 'ยอดกองทุนรวมทั้งหมด', fmtBaht(totAll), 'บาท'),
+        statCard('📅', 'var(--amber-soft)', 'จำนวนงวดที่บันทึก', `${ymSet.size} เดือน`, `${empSet.size} คน`)
+      ].join('');
+
+      if (!filtered.length) {
+        $('pvdDashBody').innerHTML = emptyState('🔎', 'ไม่พบข้อมูล PVD ตามเงื่อนไขที่เลือกครับ');
+        return;
+      }
+
+      if (selEmp !== 'ALL') {
+        // มุมมองรายบุคคล: แสดงประวัติทุกเดือนพร้อมยอดสะสมต่อเนื่อง
+        const empInfo = (data.employees || []).find(e => e.norm_code === selEmp) || filtered[0];
+        const nick = empInfo.nickname && empInfo.nickname !== empInfo.name ? ` (${empInfo.nickname})` : '';
+        const statusPill = empInfo.is_active
+          ? '<span class="pill pill-green">พนักงานปัจจุบัน</span>'
+          : '<span class="pill pill-amber">ลาออกแล้ว</span>';
+
+        // คำนวณยอดสะสมต่อเนื่องจากเดือนแรกสุด -> ล่าสุด
+        const asc = [...filtered].sort((a, b) => a.year_month.localeCompare(b.year_month));
+        let runEmp = 0, runCo = 0, runTot = 0;
+        const withRun = asc.map(r => {
+          runEmp = Math.round((runEmp + r.emp_contribution) * 100) / 100;
+          runCo = Math.round((runCo + r.company_contribution) * 100) / 100;
+          runTot = Math.round((runTot + r.total) * 100) / 100;
+          return { ...r, runEmp, runCo, runTot };
+        }).reverse(); // แสดงเดือนล่าสุดไว้ด้านบน
+
+        const rowsHtml = withRun.map((r, idx) => {
+          const srcTag = r.source === 'AUTO_SYNC'
+            ? '<span class="pill pill-blue" style="font-size:11px;">ระบบ</span>'
+            : '<span class="pill pill-amber" style="font-size:11px;">Excel เดิม</span>';
+          return `<tr>
+            <td>${withRun.length - idx}</td>
+            <td><b>${esc(ymLabel(r.year_month))}</b> <span class="card-sub mono">(${esc(r.year_month)})</span></td>
+            <td class="num mono">${r.installment ? 'งวด ' + r.installment : '-'}</td>
+            <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(r.emp_contribution)}</td>
+            <td class="num mono" style="color:#1d4ed8; font-weight:600;">${fmtBaht(r.company_contribution)}</td>
+            <td class="num mono" style="font-weight:700;">${fmtBaht(r.total)}</td>
+            <td class="num mono" style="background:#f8fafc; color:#1e3a8a; font-weight:600;">${fmtBaht(r.runEmp)}</td>
+            <td class="num mono" style="background:#f0fdf4; color:#166534; font-weight:700;">${fmtBaht(r.runTot)}</td>
+            <td>${srcTag}</td>
+          </tr>`;
+        }).join('');
+
+        $('pvdDashBody').innerHTML = `
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:12px 14px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:12px; margin-bottom:14px;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="selectPvdDashEmp('ALL')">← กลับดูทุกคน</button>
+              <div style="font-size:15px; font-weight:700; color:#1e3a8a;">${esc(empInfo.name)}${esc(nick)} <span class="card-sub mono">(${esc(empInfo.code)})</span></div>
+              ${statusPill}
+            </div>
+            <div class="card-sub">สะสมพนักงาน <b>${fmtBaht(totEmp)}</b> บ. • สมทบบริษัท <b>${fmtBaht(totCo)}</b> บ. • รวม <b>${fmtBaht(totAll)}</b> บ.</div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead>
+              <tr>
+                <th style="width:42px;">#</th>
+                <th>เดือน / ปี</th>
+                <th class="num">งวดที่</th>
+                <th class="num">สะสมพนักงาน</th>
+                <th class="num">สมทบบริษัท</th>
+                <th class="num">รวมงวดนี้</th>
+                <th class="num" style="background:#eff6ff; color:#1e3a8a;">สะสมพนง.ต่อเนื่อง</th>
+                <th class="num" style="background:#ecfdf5; color:#166534;">สะสมรวมต่อเนื่อง</th>
+                <th>ที่มา</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+            <tfoot>
+              <tr style="background:#f1f5f9; font-weight:700; border-top:2px solid #cbd5e1;">
+                <td colspan="3" style="text-align:right;">รวมทั้งหมด (${withRun.length} เดือน)</td>
+                <td class="num mono" style="color:var(--red);">${fmtBaht(totEmp)}</td>
+                <td class="num mono" style="color:#1d4ed8;">${fmtBaht(totCo)}</td>
+                <td class="num mono">${fmtBaht(totAll)}</td>
+                <td class="num mono" style="background:#eff6ff; color:#1e3a8a;">${fmtBaht(totEmp)}</td>
+                <td class="num mono" style="background:#ecfdf5; color:#166534;">${fmtBaht(totAll)}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table></div>`;
+        return;
+      }
+
+      // มุมมองทุกคน: 1) ตารางสรุปรายคน + 2) ตารางแจกแจงรายเดือน (คลิกกางดูรายคนในเดือนนั้นได้)
+      const byEmp = {};
+      const byMonth = {};
+      filtered.forEach(r => {
+        if (!byEmp[r.norm_code]) {
+          byEmp[r.norm_code] = {
+            norm_code: r.norm_code, code: r.code, name: r.name, nickname: r.nickname,
+            is_active: r.is_active, months: 0, emp: 0, co: 0, total: 0, firstYm: r.year_month, lastYm: r.year_month
+          };
+        }
+        const pe = byEmp[r.norm_code];
+        pe.months++;
+        pe.emp = Math.round((pe.emp + r.emp_contribution) * 100) / 100;
+        pe.co = Math.round((pe.co + r.company_contribution) * 100) / 100;
+        pe.total = Math.round((pe.total + r.total) * 100) / 100;
+        if (r.year_month < pe.firstYm) pe.firstYm = r.year_month;
+        if (r.year_month > pe.lastYm) pe.lastYm = r.year_month;
+
+        if (!byMonth[r.year_month]) {
+          byMonth[r.year_month] = { year_month: r.year_month, installment: r.installment, emp: 0, co: 0, total: 0, items: [] };
+        }
+        const pm = byMonth[r.year_month];
+        if (!pm.installment && r.installment) pm.installment = r.installment;
+        pm.emp = Math.round((pm.emp + r.emp_contribution) * 100) / 100;
+        pm.co = Math.round((pm.co + r.company_contribution) * 100) / 100;
+        pm.total = Math.round((pm.total + r.total) * 100) / 100;
+        pm.items.push(r);
+      });
+
+      const empList = Object.values(byEmp).sort((a, b) => {
+        if (a.is_active !== b.is_active) return a.is_active ? -1 : 1;
+        return b.total - a.total;
+      });
+      const empRowsHtml = empList.map((e, i) => {
+        const nick = e.nickname && e.nickname !== e.name ? ` <span class="card-sub">(${esc(e.nickname)})</span>` : '';
+        const resBadge = e.is_active ? '' : ' <span class="pill pill-amber" style="font-size:10.5px; padding:1px 6px;">ลาออกแล้ว</span>';
+        return `<tr style="cursor:pointer; ${e.is_active ? '' : 'background:#fffbeb;'}" onclick="selectPvdDashEmp('${esc(e.norm_code)}')" title="คลิกเพื่อดูรายละเอียดรายเดือนของพนักงานคนนี้">
+          <td>${i + 1}</td>
+          <td><b>${esc(e.name)}</b>${nick}${resBadge}<div class="card-sub mono">${esc(e.code)} • ${esc(e.firstYm)} ถึง ${esc(e.lastYm)}</div></td>
+          <td class="num mono">${e.months} เดือน</td>
+          <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(e.emp)}</td>
+          <td class="num mono" style="color:#1d4ed8; font-weight:600;">${fmtBaht(e.co)}</td>
+          <td class="num mono" style="font-weight:700; color:#166534;">${fmtBaht(e.total)}</td>
+          <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); selectPvdDashEmp('${esc(e.norm_code)}')">ดูรายเดือน ›</button></td>
+        </tr>`;
+      }).join('');
+
+      const monthList = Object.values(byMonth).sort((a, b) => b.year_month.localeCompare(a.year_month));
+      const monthRowsHtml = monthList.map(m => {
+        const isOpen = !!PVD_DASH_EXPANDED_YM[m.year_month];
+        let detailRow = '';
+        if (isOpen) {
+          const subRows = [...m.items].sort((a, b) => a.code.localeCompare(b.code)).map(it => {
+            const nick = it.nickname && it.nickname !== it.name ? ` (${it.nickname})` : '';
+            const resTag = it.is_active ? '' : ' <span class="pill pill-amber" style="font-size:10px; padding:0 5px;">ลาออกแล้ว</span>';
+            return `<tr>
+              <td style="padding:5px 10px;">
+                <a href="javascript:void(0)" onclick="selectPvdDashEmp('${esc(it.norm_code)}')" style="color:#1e3a8a; font-weight:600; text-decoration:none;">${esc(it.name)}${esc(nick)}</a>${resTag}
+                <span class="card-sub mono" style="margin-left:4px;">(${esc(it.code)})</span>
+              </td>
+              <td class="num mono" style="padding:5px 10px; color:var(--red);">${fmtBaht(it.emp_contribution)}</td>
+              <td class="num mono" style="padding:5px 10px; color:#1d4ed8;">${fmtBaht(it.company_contribution)}</td>
+              <td class="num mono" style="padding:5px 10px; font-weight:700;">${fmtBaht(it.total)}</td>
+            </tr>`;
+          }).join('');
+          detailRow = `<tr>
+            <td colspan="7" style="background:#f8fafc; padding:10px 14px; border-bottom:2px solid #cbd5e1;">
+              <div style="font-size:12px; font-weight:700; color:#475569; margin-bottom:6px;">รายละเอียดสมาชิกประจำเดือน ${esc(ymLabel(m.year_month))} (${m.items.length} คน) — คลิกชื่อเพื่อดูประวัติทั้งหมดของคนนั้น</div>
+              <table style="width:100%; background:#fff; border:1px solid #e2e8f0; border-radius:8px; overflow:hidden;">
+                <thead><tr style="background:#f1f5f9;">
+                  <th style="padding:6px 10px; font-size:12px;">พนักงาน</th>
+                  <th class="num" style="padding:6px 10px; font-size:12px;">สะสมพนักงาน</th>
+                  <th class="num" style="padding:6px 10px; font-size:12px;">สมทบบริษัท</th>
+                  <th class="num" style="padding:6px 10px; font-size:12px;">รวม</th>
+                </tr></thead>
+                <tbody>${subRows}</tbody>
+              </table>
+            </td>
+          </tr>`;
+        }
+        return `<tr style="cursor:pointer; ${isOpen ? 'background:#eff6ff;' : ''}" onclick="togglePvdDashMonth('${esc(m.year_month)}')">
+          <td><b>${esc(ymLabel(m.year_month))}</b> <span class="card-sub mono">(${esc(m.year_month)})</span></td>
+          <td class="num mono">${m.installment ? 'งวด ' + m.installment : '-'}</td>
+          <td class="num mono">${m.items.length} คน</td>
+          <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(m.emp)}</td>
+          <td class="num mono" style="color:#1d4ed8; font-weight:600;">${fmtBaht(m.co)}</td>
+          <td class="num mono" style="font-weight:700; color:#166534;">${fmtBaht(m.total)}</td>
+          <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); togglePvdDashMonth('${esc(m.year_month)}')">${isOpen ? 'ซ่อน ▴' : 'ดูรายคน ▾'}</button></td>
+        </tr>${detailRow}`;
+      }).join('');
+
+      $('pvdDashBody').innerHTML = `
+        <div style="margin-bottom:20px;">
+          <div style="font-weight:700; font-size:14.5px; margin-bottom:8px; color:#0f172a;">👥 สรุปยอดสะสมแยกรายบุคคล <span class="card-sub">(คลิกที่ชื่อพนักงานเพื่อดูแจกแจงรายเดือน)</span></div>
+          <div class="table-wrap"><table>
+            <thead>
+              <tr>
+                <th style="width:36px;">#</th>
+                <th>ชื่อ-สกุล (ชื่อเล่น)</th>
+                <th class="num">จำนวนงวด</th>
+                <th class="num">สะสมพนักงาน</th>
+                <th class="num">สมทบบริษัท</th>
+                <th class="num">รวมทั้งหมด</th>
+                <th style="width:110px;"></th>
+              </tr>
+            </thead>
+            <tbody>${empRowsHtml}</tbody>
+            <tfoot>
+              <tr style="background:#f1f5f9; font-weight:700; border-top:2px solid #cbd5e1;">
+                <td colspan="3" style="text-align:right;">รวมทั้งหมด (${empList.length} คน)</td>
+                <td class="num mono" style="color:var(--red);">${fmtBaht(totEmp)}</td>
+                <td class="num mono" style="color:#1d4ed8;">${fmtBaht(totCo)}</td>
+                <td class="num mono" style="color:#166534;">${fmtBaht(totAll)}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table></div>
+        </div>
+
+        <div>
+          <div style="font-weight:700; font-size:14.5px; margin-bottom:8px; color:#0f172a;">📅 แจกแจงรายละเอียดรายเดือน <span class="card-sub">(คลิกที่เดือนเพื่อกางดูยอดของแต่ละคนในเดือนนั้น)</span></div>
+          <div class="table-wrap"><table>
+            <thead>
+              <tr>
+                <th>เดือน / ปี</th>
+                <th class="num">งวดที่</th>
+                <th class="num">จำนวนสมาชิก</th>
+                <th class="num">สะสมพนักงาน</th>
+                <th class="num">สมทบบริษัท</th>
+                <th class="num">รวมนำส่ง</th>
+                <th style="width:105px;"></th>
+              </tr>
+            </thead>
+            <tbody>${monthRowsHtml}</tbody>
+            <tfoot>
+              <tr style="background:#f1f5f9; font-weight:700; border-top:2px solid #cbd5e1;">
+                <td colspan="3" style="text-align:right;">รวมทั้งหมด (${monthList.length} เดือน)</td>
+                <td class="num mono" style="color:var(--red);">${fmtBaht(totEmp)}</td>
+                <td class="num mono" style="color:#1d4ed8;">${fmtBaht(totCo)}</td>
+                <td class="num mono" style="color:#166534;">${fmtBaht(totAll)}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table></div>
+        </div>`;
     }
 
     function exportPvdCsv() {
@@ -4271,7 +4640,6 @@
               <div><label class="card-sub">ธนาคาร</label><input id="efBank" class="input" value="${esc(e.bank_name)}" placeholder="กสิกรไทย / SCB / กรุงไทย" /></div>
               <div><label class="card-sub">เลขที่บัญชี</label><input id="efBankAcc" class="input mono" value="${esc(e.bank_account)}" /></div>
               <div><label class="card-sub">วันเริ่มเป็นสมาชิกกองทุนฯ (PVD)</label><div class="date-fmt-box"><span id="efPvdJoinDisp" class="date-fmt-text ${e.pvd_join_date ? '' : 'is-empty'}">${e.pvd_join_date ? esc(fmtDashDate(e.pvd_join_date)) : 'เลือกวันที่...'}</span><span class="date-fmt-ico">📅</span><input id="efPvdJoin" type="date" class="date-fmt-native" value="${esc(e.pvd_join_date)}" onchange="$('efPvdJoinDisp').textContent=this.value?fmtDashDate(this.value):'เลือกวันที่...';$('efPvdJoinDisp').classList.toggle('is-empty',!this.value)" /></div></div>
-              <div><label class="card-sub">อัตรา PVD พนักงานสะสม (%)</label><input id="efPvdRate" type="number" step="0.5" min="0" max="15" class="input" value="${esc(e.pvd_rate || '0')}" placeholder="0 หรือ 1–15" /></div>
               <div><label class="card-sub">มัดจำยูนิฟอร์มสะสม (เป้า 4,000 บ.)</label><input id="efUniPaid" type="number" step="1" min="0" max="4000" class="input" value="${esc(e.uniform_deposit_paid || '0')}" placeholder="เช่น 0 หรือ 4000" /></div>
               <div><label class="card-sub">หักมัดจำยูนิฟอร์ม/เดือน (บ.)</label><input id="efUniMonth" type="number" step="1" min="0" max="4000" class="input" value="${esc(e.uniform_monthly_deduct || '0')}" placeholder="เช่น 300 (0 = ไม่หัก)" /></div>
               <div style="grid-column:1 / -1;"><label class="card-sub">ที่อยู่</label><textarea id="efAddr" class="textarea" rows="2" placeholder="บ้านเลขที่ ตำบล อำเภอ จังหวัด รหัสไปรษณีย์">${esc(e.address)}</textarea></div>
@@ -4360,7 +4728,6 @@
           bank_name: $('efBank').value.trim(),
           bank_account: $('efBankAcc').value.trim(),
           pvd_join_date: $('efPvdJoin').value,
-          pvd_rate: $('efPvdRate').value,
           uniform_deposit_paid: $('efUniPaid').value,
           uniform_monthly_deduct: $('efUniMonth').value,
           address: $('efAddr').value.trim()
