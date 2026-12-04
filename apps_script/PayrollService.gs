@@ -1321,7 +1321,8 @@ function listAllEmployeesAdmin() {
     pvd_join_date: repoNormalizeDate(e.pvd_join_date || ''),
     pvd_rate: e.pvd_rate !== undefined && e.pvd_rate !== '' ? String(e.pvd_rate) : '0',
     uniform_deposit_paid: e.uniform_deposit_paid !== undefined && e.uniform_deposit_paid !== '' ? String(e.uniform_deposit_paid) : '0',
-    uniform_monthly_deduct: e.uniform_monthly_deduct !== undefined && e.uniform_monthly_deduct !== '' ? String(e.uniform_monthly_deduct) : '0'
+    uniform_monthly_deduct: e.uniform_monthly_deduct !== undefined && e.uniform_monthly_deduct !== '' ? String(e.uniform_monthly_deduct) : '0',
+    skip_scan: String(e.skip_scan || '').trim().toUpperCase() === 'TRUE'
   };
   });
 }
@@ -1376,20 +1377,33 @@ function saveEmployeeAdmin(payload, actor) {
     pvd_join_date: repoNormalizeDate(payload.pvd_join_date || ''),
     pvd_rate: String(pvdPct),
     uniform_deposit_paid: String(round2(uniPaid)),
-    uniform_monthly_deduct: String(round2(uniMonthly))
+    uniform_monthly_deduct: String(round2(uniMonthly)),
+    skip_scan: payload.skip_scan ? 'TRUE' : 'FALSE'
   };
+
+  const oldSkipScan = target ? (String(target.skip_scan || '').trim().toUpperCase() === 'TRUE') : false;
+  const newSkipScan = !!payload.skip_scan;
 
   if (target) {
     repoUpdateRow(SHEETS.EMPLOYEES, target._rowIndex, rec);
     repoAppendAuditLog(actor || 'admin', 'UPDATE_EMPLOYEE', SHEETS.EMPLOYEES, empId,
-      { name: target.name, status: target.status, role: target.role },
-      { name: rec.name, status: rec.status, role: rec.role, pvd_join_date: rec.pvd_join_date, pvd_rate: rec.pvd_rate, uniform_deposit_paid: rec.uniform_deposit_paid }, 'แก้ไขทะเบียนพนักงานจาก Dashboard');
+      { name: target.name, status: target.status, role: target.role, skip_scan: oldSkipScan },
+      { name: rec.name, status: rec.status, role: rec.role, pvd_join_date: rec.pvd_join_date, pvd_rate: rec.pvd_rate, uniform_deposit_paid: rec.uniform_deposit_paid, skip_scan: newSkipScan }, 'แก้ไขทะเบียนพนักงานจาก Dashboard');
   } else {
     repoAppendRow(SHEETS.EMPLOYEES, rec);
     repoAppendAuditLog(actor || 'admin', 'ADD_EMPLOYEE', SHEETS.EMPLOYEES, empId, null,
-      { name: rec.name, code: rec.code, department: rec.department }, 'เพิ่มพนักงานใหม่จาก Dashboard');
+      { name: rec.name, code: rec.code, department: rec.department, skip_scan: newSkipScan }, 'เพิ่มพนักงานใหม่จาก Dashboard');
   }
   repoClearCache();
+
+  // หากมีการเปิด/ปิดตัวเลือก "ไม่ต้องสแกนนิ้ว" -> คำนวณเวลาทำงานเดือนปัจจุบันให้ใหม่ทันที
+  if (oldSkipScan !== newSkipScan) {
+    try {
+      recomputeDailyForMonth(todayStr().slice(0, 7));
+    } catch (e) {
+      Logger.log('recompute after skip_scan toggle skip: ' + e.message);
+    }
+  }
 
   // ซิงก์ชื่อ ตำแหน่ง วันเริ่มงาน ธนาคาร เลขบัญชี และ % PVD เข้า Calculation หากมีแถวพนักงานคนนี้อยู่แล้ว
   try {

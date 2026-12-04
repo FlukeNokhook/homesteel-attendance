@@ -9,7 +9,7 @@ const DB_SCHEMA = {
     'employee_id', 'code', 'name', 'nickname', 'department', 'position',
     'fingerprint_id', 'line_user_id', 'role', 'supervisor_id', 'status', 'hire_date', 'vacation_quota',
     'title', 'national_id', 'email', 'phone', 'address', 'bank_name', 'bank_account', 'pvd_join_date', 'pvd_rate',
-    'uniform_deposit_paid', 'uniform_monthly_deduct'
+    'uniform_deposit_paid', 'uniform_monthly_deduct', 'skip_scan'
   ],
   Attendance_Daily: [
     'work_date', 'employee_id', 'code', 'name', 'first_in', 'last_out',

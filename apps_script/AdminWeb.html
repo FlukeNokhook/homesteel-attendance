@@ -221,6 +221,8 @@
     .mx-training { background: #ccfbf1; color: #0f766e; font-weight: 600; }
     .mx-offsite { background: #dbeafe; color: #1d4ed8; font-weight: 600; }
     .mx-corrected { background: #fce7f3; color: #9d174d; font-weight: 600; }
+    .mx-working { background: #e0f2fe; color: #0369a1; font-weight: 600; }
+    .mx-pending_scan { background: #f1f5f9; color: #64748b; font-weight: 500; }
     .mx-ot { display: block; font-size: 10px; color: #047857; font-weight: 700; line-height: 1.2; }
     .mx-sub { display: block; font-size: 9.5px; font-weight: 600; line-height: 1.2; opacity: .92; white-space: nowrap; }
     .matrix-tbl.detailed td.mx-cell { padding: 2px; min-width: 54px; vertical-align: top; }
@@ -1087,7 +1089,8 @@
       ACKNOWLEDGED_PAID: 'รับทราบ (ใช้สิทธิ์ได้)', ACKNOWLEDGED_UNPAID: 'รับทราบ (ไม่ใช้สิทธิ์)',
       WAITING_MEDICAL_CERT: 'รอใบรับรองแพทย์',
       NORMAL: 'ปกติ', EXCEPTION: 'ต้องตรวจสอบ', CORRECTED: 'แก้ไขแล้ว', RESOLVED: 'ตรวจแล้ว',
-      ABSENT: 'ขาดงาน', OFF: 'วันหยุด', UPCOMING: 'ยังไม่ถึงวัน'
+      ABSENT: 'ขาดงาน', OFF: 'วันหยุด', UPCOMING: 'ยังไม่ถึงวัน',
+      WORKING: 'กำลังทำงาน', PENDING_SCAN: 'รอสแกน'
     };
     const thStatus = s => STATUS_TH_MAP[String(s || '').toUpperCase()] || String(s || '');
     function modal({ title, body = '', html = '', confirmText = 'ยืนยัน', confirmClass = 'btn-primary', input = false, inputPlaceholder = '', wide = false, hideConfirm = false }) {
@@ -4175,6 +4178,10 @@
               <div><label class="card-sub">Employee ID ${isEdit ? '' : '(ว่าง = อัตโนมัติ)'}</label><input id="efId" class="input" value="${esc(e.employee_id)}" ${isEdit ? 'disabled' : ''} /></div>
               <div><label class="card-sub">รหัสหัวหน้า</label><input id="efSup" class="input" value="${esc(e.supervisor_id)}" /></div>
               <div style="grid-column:span 2;"><label class="card-sub">LINE User ID</label><input id="efLine" class="input mono" value="${esc(e.line_user_id)}" placeholder="U..." /></div>
+              <label style="grid-column:1 / -1; display:flex; align-items:center; gap:9px; padding:9px 12px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:9px; cursor:pointer; font-size:13px; font-weight:600; color:#1e3a8a;">
+                <input id="efSkipScan" type="checkbox" ${e.skip_scan ? 'checked' : ''} style="width:17px; height:17px; flex-shrink:0;" />
+                <span>ไม่ต้องสแกนนิ้ว (นับเวลาทำงาน 08:00–17:00 ครบ 8 ชม. อัตโนมัติทุกวันทำงาน)</span>
+              </label>
             </div>
           </div>
 
@@ -4269,6 +4276,7 @@
           status: $('efStatus').value,
           supervisor_id: $('efSup').value.trim(),
           line_user_id: $('efLine').value.trim(),
+          skip_scan: $('efSkipScan') ? $('efSkipScan').checked : false,
           base_salary: $('efBaseSalary') ? $('efBaseSalary').value : '',
           national_id: $('efNatId').value.trim(),
           email: $('efEmail').value.trim(),

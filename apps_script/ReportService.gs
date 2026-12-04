@@ -190,6 +190,16 @@ function isEffectiveLeave(l) {
   return true;
 }
 
+function isTodayBeforeCutoff(dateStr) {
+  if (String(dateStr || '').trim() !== todayStr()) return false;
+  const nowHm = Utilities.formatDate(new Date(), TIMEZONE, 'HH:mm');
+  return nowHm < '17:30';
+}
+
+function isSkipScanEmp(emp) {
+  return !!(emp && String(emp.skip_scan || '').trim().toUpperCase() === 'TRUE');
+}
+
 function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeaves, dayOTs, offDay, isFuture, settings, existingNote, existingManualStatus) {
   const shiftStart = parseHmToMinutes(settings.WORK_START_TIME || '08:00');
   const shiftEnd = parseHmToMinutes(settings.WORK_END_TIME || '17:00');
@@ -218,12 +228,22 @@ function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeav
   const leaveType = dayLeaves.map(l => l.leave_type).join(', ');
   const otApprovedHours = dayOTs.reduce((acc, o) => acc + Number(o.approved_hours || o.requested_hours || 0), 0);
 
+  const isInProgressToday = isTodayBeforeCutoff(dateStr);
+  const skipScan = isSkipScanEmp(emp);
+
+  // พนักงานที่ตั้งค่า "ไม่ต้องสแกนนิ้ว" -> นับเวลาทำงาน 08:00-17:00 อัตโนมัติทุกวันทำงาน (ยกเว้นวันที่มีใบลาเต็มวันหรือแก้ไขเวลาเอง)
+  if (skipScan && !offDay && !isFuture && !existingManualStatus && totalEffectiveLeaveHours < workHoursDay && !(scanIn && scanOut)) {
+    scanIn = settings.WORK_START_TIME || '08:00';
+    scanOut = settings.WORK_END_TIME || '17:00';
+    dayScansCount = 2;
+  }
+
   let workMin = 0, lateMin = 0, earlyMin = 0, absentMin = 0, otActualMin = 0, otPaidHours = 0;
   let missingScan = '';
   const flags = [];
   const hasPair = !!(scanIn && scanOut);
 
-  if (dayScansCount === 1 || (scanIn && !scanOut) || (!scanIn && scanOut)) {
+  if ((dayScansCount === 1 || (scanIn && !scanOut) || (!scanIn && scanOut)) && !isInProgressToday) {
     missingScan = !scanIn ? 'MISSING_IN' : 'MISSING_OUT';
     flags.push('ODD_SCAN');
   }
@@ -279,7 +299,7 @@ function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeav
     if (!offDay && trainingMin > 0) {
       workMin = trainingMin;
     }
-    if (!offDay && !isFuture && !scanIn && !scanOut) {
+    if (!offDay && !isFuture && !isInProgressToday && !scanIn && !scanOut) {
       absentMin = Math.max(0, workHoursMin - totalEffectiveLeaveMin);
     }
     dayOTs.forEach(o => {
@@ -287,19 +307,23 @@ function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeav
       if (String(o.actual_start || '') === 'OFFSITE_OVERRIDE') {
         otActualMin += reqMin;
         otPaidHours += reqMin / 60;
-      } else if (!isFuture) {
+      } else if (!isFuture && !isInProgressToday) {
         flags.push('OT_NO_SCAN');
       }
     });
   }
 
-  const status = existingManualStatus === 'CORRECTED'
-    ? 'CORRECTED'
-    : (existingManualStatus === 'RESOLVED'
-      ? 'RESOLVED'
-      : (isFuture && !offDay && !scanIn && !scanOut
-        ? 'UPCOMING'
-        : (flags.length ? 'EXCEPTION' : (absentMin > 0 ? 'ABSENT' : (offDay && !scanIn ? 'OFF' : 'NORMAL')))));
+  let status;
+  if (existingManualStatus === 'CORRECTED') status = 'CORRECTED';
+  else if (existingManualStatus === 'RESOLVED') status = 'RESOLVED';
+  else if (isFuture && !offDay && !scanIn && !scanOut) status = 'UPCOMING';
+  else if (isInProgressToday && !offDay && !hasPair) {
+    if (scanIn || scanOut) status = 'WORKING';
+    else status = totalEffectiveLeaveHours > 0 ? 'NORMAL' : 'PENDING_SCAN';
+  } else if (flags.length) status = 'EXCEPTION';
+  else if (absentMin > 0) status = 'ABSENT';
+  else if (offDay && !scanIn) status = 'OFF';
+  else status = 'NORMAL';
 
   return {
     work_date: dateStr,
@@ -897,10 +921,13 @@ function getMonthlyMatrix(yearMonth) {
       const flags = r ? String(r.flags || '') : '';
       const rawInMin = (r && r.first_in) ? parseHmToMinutes(r.first_in) : null;
       let late = r ? Number(r.late_min || 0) : 0;
-      // กรณีลืมสแกนออก (ODD_SCAN) ยังไม่คำนวณ late_min แต่ถ้าสแกนเข้าสายเกิน 5 น. ให้โชว์แท็กย่อยด้วย (ตัดพักเที่ยง 12:00-13:00 ออก)
+      const inProgToday = isTodayBeforeCutoff(dh.date);
+      const isWorkingNow = r && (r.status === 'WORKING' || (inProgToday && r.first_in && !r.last_out && !dh.holidayName && !dh.isSunday));
+      const isPendingScanNow = r && (r.status === 'PENDING_SCAN' || (inProgToday && !r.first_in && !r.last_out && !leaveTag && !dh.holidayName && !dh.isSunday));
+      // กรณีลืมสแกนออก (ODD_SCAN) หรือกำลังทำงาน (WORKING) ยังไม่คำนวณ late_min แต่ถ้าสแกนเข้าสายเกิน 5 น. ให้โชว์แท็กย่อยด้วย (ตัดพักเที่ยง 12:00-13:00 ออก)
       const oddLateLunch = rawInMin !== null ? Math.max(0, Math.min(rawInMin, 13 * 60) - 12 * 60) : 0;
       const displayLate = late > 0 ? late
-        : (flags.indexOf('ODD_SCAN') !== -1 && rawInMin !== null && rawInMin > shiftStart + graceMin && !dh.holidayName && !dh.isSunday ? Math.max(0, (rawInMin - shiftStart) - oddLateLunch) : 0);
+        : ((flags.indexOf('ODD_SCAN') !== -1 || isWorkingNow) && rawInMin !== null && rawInMin > shiftStart + graceMin && !dh.holidayName && !dh.isSunday ? Math.max(0, (rawInMin - shiftStart) - oddLateLunch) : 0);
       const abs = r ? Number(r.absent_min || 0) : 0;
       const absHrs = abs > 0 ? round2(abs / 60) : 0;
       const absentTag = absHrs > 0 ? ('ขาด ' + absHrs) : '';
@@ -919,7 +946,11 @@ function getMonthlyMatrix(yearMonth) {
       } else if (!r || r.status === 'UPCOMING' || (isFuture && !r.first_in && !r.last_out && !leaveTag)) {
         type = 'upcoming'; text = '-';
       } else {
-        if (flags.indexOf('ODD_SCAN') !== -1) {
+        if (isWorkingNow && !isCorrected) {
+          type = 'working'; text = 'ทำงาน';
+        } else if (isPendingScanNow && !isCorrected) {
+          type = 'pending_scan'; text = 'รอสแกน';
+        } else if (flags.indexOf('ODD_SCAN') !== -1) {
           type = 'missed'; text = 'ลืมสแกน';
         } else if (abs > 0) {
           type = 'absent'; text = absentTag;
@@ -941,7 +972,7 @@ function getMonthlyMatrix(yearMonth) {
           type = 'upcoming'; text = '-';
         }
 
-        // แท็กย่อยสำหรับเคสซ้อน (เช่น ลืมสแกน/แก้ + สาย + ลากิจ 2 ชม.)
+        // แท็กย่อยสำหรับเคสซ้อน (เช่น ลืมสแกน/แก้/กำลังทำงาน + สาย + ลากิจ 2 ชม.)
         if (displayLate > 0 && type !== 'late') subTags.push('สาย ' + displayLate);
         if (leaveTag && type !== 'leave' && type !== 'training') subTags.push(leaveTag);
       }
