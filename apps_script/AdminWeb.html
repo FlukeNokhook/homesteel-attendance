@@ -791,6 +791,7 @@
                 </div>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button class="btn btn-soft-blue btn-sm" onclick="openImportPvdModal()">📥 นำเข้าประวัติ PVD (CSV)</button>
                 <button class="btn btn-soft-green btn-sm" onclick="exportPvdCsv()">⬇️ Export ไฟล์นำส่งกองทุนฯ (CSV)</button>
                 <button class="btn btn-ghost btn-sm" onclick="loadPvdTab(true)">🔄 โหลดข้อมูล</button>
                 <button class="btn btn-primary btn-sm" onclick="savePvdTab()">💾 บันทึกอัตรา PVD</button>
@@ -1034,6 +1035,7 @@
       adminSaveMonthCommission: 'กำลังบันทึกค่าคอมมิชชั่น...',
       adminSaveYearGrossSales: 'กำลังบันทึกยอดขายรายเดือน...',
       adminUpdatePvdRates: 'กำลังบันทึกอัตรากองทุนสำรองฯ (PVD)...',
+      adminImportPvdLedgerCsv: 'กำลังนำเข้าประวัติ PVD...',
       adminSyncAccountingSummary: 'กำลังคำนวณและบันทึกสรุปบัญชี...',
       adminRebuildAccountingMonths: 'กำลังคำนวณและบันทึกสรุปบัญชีใหม่...',
       adminDeleteAccountingMonths: 'กำลังลบยอดสรุปบัญชี...',
@@ -2952,8 +2954,8 @@
               <tr><th>ประเภทเงิน</th><th class="r">จำนวนเงินรวม</th></tr>
             </thead>
             <tbody>
-              <tr><td>มัดจำยูนิฟอร์ม</td><td class="r">${fmtBaht(Math.abs(e.deduct_uniform || 0))}</td></tr>
-              <tr><td>กองทุนสำรองเลี้ยงชีพ</td><td class="r">${fmtBaht(Math.abs(e.deduct_pvd || 0))}</td></tr>
+              <tr><td>มัดจำยูนิฟอร์ม</td><td class="r">${Number(e.uniform_accum || 0) >= 4000 ? '<b>ครบแล้ว</b>' : fmtBaht(e.uniform_accum || 0)}</td></tr>
+              <tr><td>กองทุนสำรองเลี้ยงชีพ</td><td class="r">${fmtBaht(e.pvd_emp_accum || 0)}</td></tr>
             </tbody>
           </table>
           <table class="mini-tbl">
@@ -4030,6 +4032,32 @@
         toast(res.updatedCount ? `บันทึกอัตรา PVD (${res.updatedCount} คน) ลง Calculation เรียบร้อย` : 'ไม่มีอัตรา PVD ที่เปลี่ยนแปลงครับ', 'success');
         loadPvdTab(false);
       } catch (err) { toast(err.message, 'error'); }
+    }
+
+    function openImportPvdModal() {
+      const root = $('modalRoot');
+      root.innerHTML = `<div class="modal-bg"><div class="modal wide">
+        <h3>📥 นำเข้าประวัติเงินสะสมกองทุนสำรองเลี้ยงชีพ (PVD)</h3>
+        <p>วางข้อมูล CSV จากไฟล์ Excel เดิม (รูปแบบ: <code>Period,Year,Month,Installment,MemberID,FullName,EmployeeContribution,EmployerContribution,Total</code>)<br>ระบบจะเก็บลงชีต <b>PVD_Ledger</b> อัตโนมัติ (วางซ้ำได้ไม่เกิดแถวซ้ำ) และรวมยอดสะสมส่วนพนักงานไปแสดงบน Pay Slip ทันทีครับ</p>
+        <textarea id="pvdCsvInput" class="textarea mono" rows="10" placeholder="2024-03-01,2024,3,1,0101001,นางรัศมี ปัทม์ทุม,1260,540,1800"></textarea>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" id="pvdImpCancel">ยกเลิก</button>
+          <button class="btn btn-primary" id="pvdImpGo">📥 นำเข้าข้อมูลเลย</button>
+        </div>
+      </div></div>`;
+      $('pvdImpCancel').onclick = () => { root.innerHTML = ''; };
+      root.querySelector('.modal-bg').onclick = e => { if (e.target.classList.contains('modal-bg')) root.innerHTML = ''; };
+      $('pvdImpGo').onclick = async () => {
+        const txt = $('pvdCsvInput').value.trim();
+        if (!txt) { toast('กรุณาวางข้อมูล CSV ก่อนนำเข้าครับ', 'error'); return; }
+        root.innerHTML = '';
+        try {
+          const res = await call('adminImportPvdLedgerCsv', txt);
+          toast(`นำเข้าประวัติ PVD สำเร็จ! เพิ่มใหม่ ${res.inserted} แถว / อัปเดต ${res.updated} แถว`, 'success');
+          await loadPayroll();
+          loadPvdTab(false);
+        } catch (err) { toast(err.message, 'error'); }
+      };
     }
 
     function exportPvdCsv() {

@@ -431,6 +431,7 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
   syncCommissionToCalculation(yearMonth);
   SpreadsheetApp.flush();
   updateMonthlyAccountingSummary(yearMonth, actor);
+  try { upsertPvdLedgerForMonth(yearMonth, actor); } catch (e) { Logger.log('upsertPvdLedgerForMonth skip: ' + e.message); }
 
   repoAppendAuditLog(actor || 'admin', 'SYNC_PAYROLL', 'Calculation', yearMonth,
     null, { timeClockRows: tcData.length - 1, calcUpdated: calcUpdated, calcAdded: calcAdded }, 'ส่งข้อมูลเวลาเข้า Calculation + Time Clock');
@@ -464,7 +465,7 @@ function getPayrollDashboardData(yearMonth) {
 
   // รวมชั่วโมงลาที่ได้สิทธิ์ของแต่ละคนในเดือนที่เลือกจาก Attendance_Daily
   const leaveHrsByCode = {};
-  const ym = String(yearMonth || '').trim();
+  const ym = String(yearMonth || '').trim() || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
   if (/^\d{4}-\d{2}$/.test(ym)) {
     repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
       .filter(r => String(r.work_date || '').indexOf(ym) === 0)
@@ -473,6 +474,34 @@ function getPayrollDashboardData(yearMonth) {
         if (k) leaveHrsByCode[k] = round2((leaveHrsByCode[k] || 0) + Number(r.leave_hours || 0));
       });
   }
+
+  // รวมยอดเงินสะสมกองทุนสำรองเลี้ยงชีพ (ส่วนพนักงานสะสม) จาก PVD_Ledger ตั้งแต่เริ่มจนถึงเดือนที่เลือก
+  const pvdEmpAccumByCode = {};
+  const pvdHasCurMonthSet = new Set();
+  try {
+    ensurePvdLedgerSheet();
+    repoReadAll(SHEETS.PVD_LEDGER).rows.forEach(r => {
+      const rym = String(r.year_month || '').trim();
+      if (!/^\d{4}-\d{2}$/.test(rym) || rym > ym) return;
+      const k = normEmpCode(r.code);
+      if (!k) return;
+      pvdEmpAccumByCode[k] = round2((pvdEmpAccumByCode[k] || 0) + (Number(r.emp_contribution) || 0));
+      if (rym === ym) pvdHasCurMonthSet.add(k);
+    });
+  } catch (e) {
+    Logger.log('read PVD_Ledger skip: ' + e.message);
+  }
+
+  // เช็กว่าเดือนนี้ทบยอดมัดจำยูนิฟอร์มไปแล้วหรือยัง (ใน Payroll_Monthly_Log)
+  const uniAppliedSet = new Set();
+  try {
+    repoReadAll(SHEETS.PAYROLL_MONTHLY_LOG).rows
+      .filter(r => String(r.year_month || '').trim() === ym && String(r.uniform_applied || '').toUpperCase() === 'TRUE')
+      .forEach(r => {
+        const k = normEmpCode(r.code || r.employee_id);
+        if (k) uniAppliedSet.add(k);
+      });
+  } catch (e) {}
 
   const employees = [];
   const startRow = isCleanLayout ? 1 : 2;
@@ -483,9 +512,15 @@ function getPayrollDashboardData(yearMonth) {
     const nickname = String(row[2] || '').trim();
     if (!name && !nickname) continue;
     if (name.indexOf('รวม') === 0 || code.indexOf('รวม') === 0) continue;
-    const prof = empProfileByCode[normEmpCode(code)] || {};
+    const normK = normEmpCode(code);
+    const prof = empProfileByCode[normK] || {};
 
     if (isCleanLayout) {
+      const curPvd = Math.abs(numVal(row[21]));
+      const curUni = Math.abs(numVal(row[22]));
+      const paidUni = Number(prof.uniform_deposit_paid) || 0;
+      const uniAccum = round2(uniAppliedSet.has(normK) ? paidUni : (paidUni + curUni));
+      const pvdEmpAccum = round2((pvdEmpAccumByCode[normK] || 0) + (pvdHasCurMonthSet.has(normK) ? 0 : curPvd));
       employees.push({
         rowIndex: r + 1,
         code: code, name: name, nickname: nickname, position: String(row[3] || ''),
@@ -495,7 +530,7 @@ function getPayrollDashboardData(yearMonth) {
         pvd_join_date: repoNormalizeDate(prof.pvd_join_date || ''),
         hire_date: dateFmt(row[4]), hire_date_iso: repoNormalizeDate(prof.hire_date || row[4]),
         base_salary: numVal(row[5]),
-        work_days: numVal(row[6]), work_hours: numVal(row[7]), leave_hours: leaveHrsByCode[normEmpCode(code)] || 0, ot15_hours: numVal(row[8]), late_min: numVal(row[9]), absent_hours: numVal(row[10]),
+        work_days: numVal(row[6]), work_hours: numVal(row[7]), leave_hours: leaveHrsByCode[normK] || 0, ot15_hours: numVal(row[8]), late_min: numVal(row[9]), absent_hours: numVal(row[10]),
         ot_baht: numVal(row[11]), commission: numVal(row[12]), measurement: numVal(row[13]), frame_bonus: numVal(row[14]),
         diligence: numVal(row[15]), position_allowance: numVal(row[16]), phone_allowance: numVal(row[17]),
         deduct_absent: numVal(row[18]), deduct_late: numVal(row[19]),
@@ -504,6 +539,8 @@ function getPayrollDashboardData(yearMonth) {
         deduct_uniform: numVal(row[22]), deduct_goods: numVal(row[23]), deduct_damage: numVal(row[24]),
         deduct_other: numVal(row[25]), deduct_forbid_absent: numVal(row[26]),
         gross_income: numVal(row[27]), sso: numVal(row[28]), tax: numVal(row[29]), net_pay: numVal(row[30]),
+        uniform_accum: uniAccum,
+        pvd_emp_accum: pvdEmpAccum,
         bank: String(prof.bank_name || row[31] || ''), bank_account: String(prof.bank_account || row[32] || '')
       });
     } else {
@@ -2507,4 +2544,181 @@ function ensureDevSepOctMigration() {
     repoAppendAuditLog('SYSTEM_MIGRATION', 'MIGRATE_DEV_SEPOCT', 'ALL', '2026-09_2026-10',
       null, summary, 'ย้ายข้อมูล ก.ย.–ต.ค. 2026 วันหยุด และสรุปบัญชีเงินเดือนจาก Dev เข้า Official เรียบร้อย');
   });
+}
+
+/* ================= PVD Historical & Monthly Ledger (PVD_Ledger) ================= */
+
+const PVD_LEDGER_HEADERS = [
+  'year_month', 'installment', 'code', 'name',
+  'emp_contribution', 'company_contribution', 'total',
+  'source', 'updated_at'
+];
+
+function ensurePvdLedgerSheet() {
+  const db = repoGetMainDb();
+  let sh = db.getSheetByName(SHEETS.PVD_LEDGER);
+  if (!sh) {
+    sh = db.insertSheet(SHEETS.PVD_LEDGER);
+    sh.getRange(1, 1, 1, PVD_LEDGER_HEADERS.length).setValues([PVD_LEDGER_HEADERS])
+      .setFontWeight('bold').setBackground('#1e3a8a').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+    sh.getRange(2, 3, Math.max(1, sh.getMaxRows() - 1), 1).setNumberFormat('@');
+  }
+  return sh;
+}
+
+/**
+ * นำเข้าประวัติเงินสะสมกองทุนสำรองเลี้ยงชีพ (CSV จาก Excel เดิม)
+ * รูปแบบ: Period,Year,Month,Installment,MemberID,FullName,EmployeeContribution,EmployerContribution,Total
+ */
+function importPvdLedgerCsv(csvText, actor) {
+  const text = String(csvText || '').trim();
+  if (!text) throw new Error('กรุณาวางข้อมูล CSV ประวัติ PVD ก่อนนำเข้าครับ');
+
+  const sh = ensurePvdLedgerSheet();
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const parsed = [];
+
+  lines.forEach(line => {
+    const parts = line.split(',').map(s => s.trim());
+    if (parts.length < 9) return;
+    // ข้ามหัวตารางหรือตารางรายชื่อสมาชิก
+    if (!/^\d{4}-\d{2}/.test(parts[0])) return;
+    const ym = parts[0].slice(0, 7);
+    const installment = Number(parts[3]) || 0;
+    const code = parts[4];
+    const name = parts[5];
+    const empAmt = round2(Number(parts[6]) || 0);
+    const compAmt = round2(Number(parts[7]) || 0);
+    const totalAmt = round2(Number(parts[8]) || (empAmt + compAmt));
+    if (!code || (empAmt === 0 && compAmt === 0 && totalAmt === 0)) return;
+    parsed.push({
+      year_month: ym,
+      installment: installment,
+      code: code,
+      name: name,
+      emp_contribution: empAmt,
+      company_contribution: compAmt,
+      total: totalAmt,
+      source: 'CSV_IMPORT',
+      updated_at: nowStr()
+    });
+  });
+
+  if (!parsed.length) {
+    throw new Error('ไม่พบแถวข้อมูล PVD ที่ถูกต้องครับ (ต้องขึ้นต้นด้วยวันที่ YYYY-MM-DD เช่น 2024-03-01,...)');
+  }
+
+  const existingRows = repoReadAll(SHEETS.PVD_LEDGER).rows;
+  const existMap = {};
+  existingRows.forEach(r => {
+    const key = String(r.year_month || '').trim() + '|' + normEmpCode(r.code);
+    existMap[key] = r;
+  });
+
+  let inserted = 0;
+  let updated = 0;
+  const toAppend = [];
+
+  parsed.forEach(rec => {
+    const key = rec.year_month + '|' + normEmpCode(rec.code);
+    const hit = existMap[key];
+    if (hit) {
+      repoUpdateRow(SHEETS.PVD_LEDGER, hit._rowIndex, rec);
+      updated++;
+    } else {
+      existMap[key] = rec;
+      toAppend.push(PVD_LEDGER_HEADERS.map(h => rec[h]));
+      inserted++;
+    }
+  });
+
+  if (toAppend.length) {
+    const startRow = sh.getLastRow() + 1;
+    const needRows = startRow + toAppend.length - 1;
+    if (needRows > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), needRows - sh.getMaxRows());
+    sh.getRange(startRow, 3, toAppend.length, 1).setNumberFormat('@');
+    sh.getRange(startRow, 1, toAppend.length, PVD_LEDGER_HEADERS.length).setValues(toAppend);
+  }
+
+  SpreadsheetApp.flush();
+  repoClearCache();
+  repoAppendAuditLog(actor || 'admin', 'IMPORT_PVD_LEDGER', SHEETS.PVD_LEDGER, 'CSV',
+    null, { inserted: inserted, updated: updated }, 'นำเข้าประวัติกองทุนสำรองเลี้ยงชีพ (PVD) จาก CSV');
+  return { ok: true, inserted: inserted, updated: updated, totalProcessed: parsed.length };
+}
+
+/**
+ * บันทึก/อัปเดตยอด PVD ประจำงวดเดือนปัจจุบันลง PVD_Ledger อัตโนมัติ (จาก Calculation + กฎสมทบ 2%/3%)
+ */
+function upsertPvdLedgerForMonth(yearMonth, actor) {
+  const ym = String(yearMonth || '').trim();
+  if (!/^\d{4}-\d{2}$/.test(ym)) return { ok: false };
+  const sh = ensurePvdLedgerSheet();
+  const data = getPayrollDashboardData(ym);
+  const emps = data.employees || [];
+  if (!emps.length) return { ok: false };
+
+  const [yr, mo] = ym.split('-').map(Number);
+  const refDate = new Date(yr, mo, 0);
+
+  const existingRows = repoReadAll(SHEETS.PVD_LEDGER).rows;
+  const existMap = {};
+  let maxInst = 0;
+  existingRows.forEach(r => {
+    const key = String(r.year_month || '').trim() + '|' + normEmpCode(r.code);
+    existMap[key] = r;
+    const inst = Number(r.installment) || 0;
+    if (inst > maxInst && String(r.year_month || '').trim() < ym) maxInst = inst;
+  });
+  const curInst = maxInst > 0 ? maxInst + 1 : 1;
+
+  const toAppend = [];
+  let saved = 0;
+  emps.forEach(e => {
+    const empAmt = round2(Math.abs(Number(e.deduct_pvd) || 0));
+    if (empAmt <= 0) return;
+    const baseSal = Number(e.base_salary) || 0;
+    const empPct = baseSal > 0 ? (empAmt / baseSal) * 100 : ((Number(e.pvd_rate) || 0) * 100);
+    // กฎบริษัทสมทบ: อายุสมาชิกปีแรกสูงสุด 2%, ตั้งแต่ 1 ปีขึ้นไปสูงสุด 3%
+    let maxMatchPct = 2;
+    if (e.pvd_join_date && /^\d{4}-\d{2}-\d{2}$/.test(e.pvd_join_date)) {
+      const jd = new Date(e.pvd_join_date + 'T00:00:00');
+      let mDiff = (refDate.getFullYear() - jd.getFullYear()) * 12 + (refDate.getMonth() - jd.getMonth());
+      if (refDate.getDate() < jd.getDate()) mDiff--;
+      if (mDiff >= 12) maxMatchPct = 3;
+    }
+    const compPct = Math.min(empPct, maxMatchPct);
+    const compAmt = round2(baseSal * (compPct / 100));
+    const rec = {
+      year_month: ym,
+      installment: curInst,
+      code: String(e.code || ''),
+      name: String(e.name || ''),
+      emp_contribution: empAmt,
+      company_contribution: compAmt,
+      total: round2(empAmt + compAmt),
+      source: 'AUTO_SYNC',
+      updated_at: nowStr()
+    };
+    const key = ym + '|' + normEmpCode(e.code);
+    const hit = existMap[key];
+    if (hit) {
+      repoUpdateRow(SHEETS.PVD_LEDGER, hit._rowIndex, rec);
+    } else {
+      toAppend.push(PVD_LEDGER_HEADERS.map(h => rec[h]));
+    }
+    saved++;
+  });
+
+  if (toAppend.length) {
+    const startRow = sh.getLastRow() + 1;
+    const needRows = startRow + toAppend.length - 1;
+    if (needRows > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), needRows - sh.getMaxRows());
+    sh.getRange(startRow, 3, toAppend.length, 1).setNumberFormat('@');
+    sh.getRange(startRow, 1, toAppend.length, PVD_LEDGER_HEADERS.length).setValues(toAppend);
+  }
+  SpreadsheetApp.flush();
+  repoClearCache();
+  return { ok: true, saved: saved };
 }

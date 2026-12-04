@@ -417,3 +417,8 @@ function adminDeleteAccountingMonths(adminSecret, yearMonths) {
   verifyAdminSecret(adminSecret);
   return withScriptLock(() => deleteAccountingMonths(yearMonths, 'ADMIN'));
 }
+
+function adminImportPvdLedgerCsv(adminSecret, csvText) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => importPvdLedgerCsv(csvText, 'ADMIN'));
+}
