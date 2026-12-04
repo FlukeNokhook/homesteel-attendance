@@ -2795,20 +2795,37 @@
       } catch (err) { toast(err.message, 'error'); }
     }
 
+    function computePaySlipDateText(y, m) {
+      if (m < 12) {
+        // เดือน ม.ค.–พ.ย. -> วันที่ 3 ของเดือนถัดไป (เช่น พ.ย. -> 3 ธันวาคม)
+        return `3 ${MONTH_TH_FULL[m]} ${y + 543}`;
+      }
+      // เดือน ธ.ค. -> 1 วันก่อนวันหยุดปีใหม่ (เช็กจากวันหยุดปลายเดือน ธ.ค. >= วันที่ 25)
+      const hols = (PAYROLL_CACHE && Array.isArray(PAYROLL_CACHE.holidays) ? PAYROLL_CACHE.holidays : [])
+        .filter(ds => String(ds).indexOf(`${y}-12-`) === 0 && Number(String(ds).slice(8, 10)) >= 25)
+        .sort();
+      let payDay = hols.length ? (Number(hols[0].slice(8, 10)) - 1) : 30;
+      while (payDay > 1) {
+        const dt = new Date(y, 11, payDay);
+        const iso = `${y}-12-${String(payDay).padStart(2, '0')}`;
+        if (dt.getDay() !== 0 && hols.indexOf(iso) === -1) break;
+        payDay--;
+      }
+      return `${payDay} ธันวาคม ${y + 543}`;
+    }
+
     function buildSlipHtml(e, periodTitle) {
       const ym = $('monthPicker').value;
       const [y, m] = ym.split('-').map(Number);
       const lastDay = new Date(y, m, 0).getDate();
       const monthTh = ymLabel(ym);
       const calcRange = `1-${lastDay} ${monthTh}`;
-      const payDate = `${lastDay} ${monthTh}`;
+      const payDate = computePaySlipDateText(y, m);
 
       const earnedSalary = Number(e.base_salary || 0);
       const earnRows = [
         ['เงินเดือน', 240, earnedSalary],
         ['OTx1.5', e.ot15_hours || 0, e.ot_baht || 0],
-        ['OTx2', e.ot20_hours || 0, 0],
-        ['OTx3', e.ot30_hours || 0, 0],
         ['ค่าคอมมิชชั่น', '', e.commission || 0],
         ['ค่าวัดหน้างาน', '', e.measurement || 0],
         ['ค่าหาโครง', '', e.frame_bonus || 0],
@@ -2818,16 +2835,14 @@
       ];
 
       const dedRows = [
-        ['หักขาดงาน', e.deduct_absent || 0],
-        ['หักกองทุนสำรองเลี้ยงชีพ', e.deduct_pvd || 0],
-        ['หักค่าชุดยูนิฟอร์ม/ประกันทำงาน', e.deduct_uniform || 0],
-        ['หักค่าสินค้า', e.deduct_goods || 0],
-        ['หักค่าเสียหายจากการทำงาน', e.deduct_damage || 0],
-        ['หักสวัสดิการอื่นๆ', e.deduct_other || 0],
-        ['หักเงินขาดงานวันห้ามหยุด', e.deduct_forbid_absent || 0],
-        ['หักเงินมาทำงานสายเกินกำหนด' + (e.late_min ? ` (${e.late_min} นาที)` : '(นาที)'), e.deduct_late || 0],
-        ['หักประกันสังคม', e.sso || 0],
-        ['หักภาษี', e.tax || 0]
+        ['หักขาดงาน', (Number(e.deduct_absent) || 0) + (Number(e.deduct_forbid_absent) || 0)],
+        ['หักเงินมาทำงานสาย ' + (e.late_min ? `${e.late_min} นาที` : '0 นาที'), Number(e.deduct_late) || 0],
+        ['หักค่าเสียหายจากการทำงาน', Number(e.deduct_damage) || 0],
+        ['หักค่าซื้อสินค้า + สวัสดิการ', (Number(e.deduct_goods) || 0) + (Number(e.deduct_uniform) || 0)],
+        ['หักกองทุนสำรองเลี้ยงชีพ', Number(e.deduct_pvd) || 0],
+        ['หักประกันสังคม', Number(e.sso) || 0],
+        ['หักภาษี', Number(e.tax) || 0],
+        ['หักสวัสดิการอื่นๆ', Number(e.deduct_other) || 0]
       ];
 
       const sumEarn = earnRows.reduce((s, r) => s + Number(r[2] || 0), 0);

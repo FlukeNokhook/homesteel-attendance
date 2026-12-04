@@ -529,6 +529,7 @@ function getPayrollDashboardData(yearMonth) {
     isCleanLayout: isCleanLayout,
     periodTitle: isCleanLayout ? '' : String(values[0][6] || ''),
     logoDataUrl: typeof COMPANY_LOGO_DATA_URL !== 'undefined' ? COMPANY_LOGO_DATA_URL : '',
+    holidays: Array.from(repoGetHolidaySet()),
     employees: employees
   };
 }
