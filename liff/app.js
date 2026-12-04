@@ -346,7 +346,7 @@ function updateLeaveForm() {
       : `📊 เดือนนี้คุณยังไม่เคยลาป่วยครับ`;
     const dateNote = isAppt ? '📅 นัดแพทย์ไม่สามารถเลือกวันย้อนหลังได้' : '📅 ป่วยกะทันหันเลือกย้อนหลังได้ไม่เกิน 7 วัน';
     const warn = (noCertCount >= 1 || noCertLeft <= 0)
-      ? `<div style="margin-top:6px; padding:8px 10px; border-radius:8px; background:#fee2e2; color:#991b1b; font-weight:600;">⚠️ เดือนนี้ใช้สิทธิ์ไม่มีใบรับรองแพทย์ครบแล้ว กรุณาแนบใบรับรองแพทย์ภายในวันที่ 30 ของเดือน (หากไม่ส่งจะไม่นับชั่วโมงทำงาน)</div>`
+      ? `<div style="margin-top:6px; padding:8px 10px; border-radius:8px; background:#fee2e2; color:#991b1b; font-weight:600;">⚠️ เดือนนี้ใช้สิทธิ์ไม่มีใบรับรองแพทย์ครบแล้ว กรุณาแนบใบรับรองแพทย์ภายในวันที่ 28 ของเดือน (หากไม่ส่งจะไม่นับชั่วโมงทำงาน)</div>`
       : `<div style="margin-top:4px; color:#15803d;">✅ เดือนนี้ยังมีสิทธิ์ลาป่วยไม่มีใบรับรองแพทย์เหลือ <b>1 ครั้ง</b></div>`;
     banner.innerHTML = `${monthStatus}<br>สิทธิ์ลาป่วยปีนี้คงเหลือ: <b>${q.sickRemainingYear ?? 30}</b> / ${q.sickLimit ?? 30} วัน<br><span class="hint">${dateNote}</span>${warn}`;
     banner.classList.remove('hidden');
@@ -743,9 +743,9 @@ function renderHistory() {
       const ym = String(x.start_date || '').slice(0, 7);
       const [yy, mm] = ym.split('-').map(Number);
       const lastD = new Date(yy, mm, 0).getDate();
-      const deadline = `${ym}-${String(Math.min(30, lastD)).padStart(2, '0')}`;
+      const deadline = `${ym}-${String(Math.min(28, lastD)).padStart(2, '0')}`;
       needCertBtn = todayIso() > deadline
-        ? `<div style="margin-top:6px; font-size:12px; color:#991b1b; font-weight:600;">❌ เลยกำหนดส่งใบรับรองแพทย์ (วันที่ 30) แล้ว — ไม่นับชั่วโมงทำงาน</div>`
+        ? `<div style="margin-top:6px; font-size:12px; color:#991b1b; font-weight:600;">❌ เลยกำหนดส่งใบรับรองแพทย์ (วันที่ 28) แล้ว — ไม่นับชั่วโมงทำงาน</div>`
         : `<div class="item-actions"><button class="btn btn-primary btn-sm" onclick="triggerUploadLaterCert('${esc(x.request_id)}')">📎 แนบใบรับรองแพทย์ (ภายใน ${esc(thaiDate(deadline))})</button></div>`;
     }
     const canSelfCancelLeave = !isInactive && (st === 'PENDING' || String(x.start_date) > todayIso());

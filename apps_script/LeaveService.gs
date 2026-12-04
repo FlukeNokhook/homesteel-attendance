@@ -144,13 +144,13 @@ function checkConsecutiveLeaves(employeeId, startDate, endDate, allLeaves, curre
 }
 
 /**
- * คืนวันที่เส้นตายส่งใบรับรองแพทย์ของเดือนนั้น (วันที่ 30 หรือวันสุดท้ายของเดือน ก.พ.)
+ * คืนวันที่เส้นตายส่งใบรับรองแพทย์ของเดือนนั้น (วันที่ 28 ของเดือน)
  */
 function getMedCertDeadline(dateStr) {
   const ym = String(dateStr || '').slice(0, 7);
   const p = ym.split('-');
   const lastDay = new Date(parseInt(p[0], 10), parseInt(p[1], 10), 0).getDate();
-  return ym + '-' + String(Math.min(30, lastDay)).padStart(2, '0');
+  return ym + '-' + String(Math.min(28, lastDay)).padStart(2, '0');
 }
 
 /**
@@ -480,7 +480,7 @@ function uploadMedicalCertForLeave(emp, requestId, base64Data, mimeType) {
   if (!target) throw new Error('ไม่พบใบลาที่ระบุครับ');
   if (target.leave_type !== 'ลาป่วย') throw new Error('สามารถแนบใบรับรองแพทย์ได้เฉพาะใบลาป่วยครับ');
 
-  // ตรวจสอบเส้นตายวันที่ 30 ของเดือนนั้น
+  // ตรวจสอบเส้นตายวันที่ 28 ของเดือนนั้น
   const deadline = getMedCertDeadline(target.start_date);
   if (todayStr() > deadline) {
     throw new Error('เลยกำหนดส่งใบรับรองแพทย์แล้ว (ต้องส่งภายในวันที่ ' + deadline + ') ระบบจึงไม่สามารถอัปเดตและไม่นับชั่วโมงทำงานของวันดังกล่าวได้ครับ');
@@ -554,8 +554,14 @@ function enrichLeaveForApprover(rec, allRows) {
       limitDays: quotas.vacationLimit
     };
   }
-  if (rec.leave_type === 'ลากิจ' && String(rec.flags || '').indexOf('PERSONAL_UNDER_8H_UNPAID') !== -1) {
-    out.personal_warning = 'แจ้งลากิจล่วงหน้าน้อยกว่า 8 ชม. — ถือเป็นวันขาดงาน ไม่นับชั่วโมงทำงาน และมีผลต่อการคิดเงินเดือน';
+  if (rec.leave_type === 'ลากิจ') {
+    const fl = String(rec.flags || '');
+    const reasons = [];
+    if (fl.indexOf('PERSONAL_UNDER_8H_UNPAID') !== -1) reasons.push('แจ้งล่วงหน้าน้อยกว่า 8 ชม.');
+    if (fl.indexOf('PERSONAL_LIMIT_EXCEEDED') !== -1) reasons.push('เกินโควตา ' + quotas.personalLimit + ' วัน/ปี');
+    if (reasons.length) {
+      out.personal_warning = 'ไม่ผ่านเกณฑ์ลากิจ (' + reasons.join(' และ ') + ') — ถึงกดรับทราบ ระบบก็จะหักเป็นวันขาดงานอัตโนมัติ';
+    }
   }
   if (rec.leave_type === 'ลาป่วย') {
     const ym = String(rec.start_date || '').slice(0, 7);
