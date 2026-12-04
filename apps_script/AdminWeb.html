@@ -2838,7 +2838,8 @@
         ['หักขาดงาน', (Number(e.deduct_absent) || 0) + (Number(e.deduct_forbid_absent) || 0)],
         ['หักเงินมาทำงานสาย ' + (e.late_min ? `${e.late_min} นาที` : '0 นาที'), Number(e.deduct_late) || 0],
         ['หักค่าเสียหายจากการทำงาน', Number(e.deduct_damage) || 0],
-        ['หักค่าซื้อสินค้า + สวัสดิการ', (Number(e.deduct_goods) || 0) + (Number(e.deduct_uniform) || 0)],
+        ['หักค่าชุดยูนิฟอร์ม', Number(e.deduct_uniform) || 0],
+        ['หักค่าซื้อสินค้า + สวัสดิการ', Number(e.deduct_goods) || 0],
         ['หักกองทุนสำรองเลี้ยงชีพ', Number(e.deduct_pvd) || 0],
         ['หักประกันสังคม', Number(e.sso) || 0],
         ['หักภาษี', Number(e.tax) || 0],
@@ -2850,14 +2851,15 @@
       const netBeforeRound = sumEarn + sumDed;
 
       let rowsHtml = '';
-      for (let i = 0; i < earnRows.length; i++) {
+      const maxRows = Math.max(earnRows.length, dedRows.length);
+      for (let i = 0; i < maxRows; i++) {
         const er = earnRows[i], dr = dedRows[i];
         rowsHtml += `<tr>
-          <td>${esc(er[0])}</td>
-          <td class="c">${er[1] !== '' ? esc(er[1]) : ''}</td>
-          <td class="r">${fmtBaht(er[2])}</td>
-          <td>${esc(dr[0])}</td>
-          <td class="r">${fmtBaht(dr[1])}</td>
+          <td>${er ? esc(er[0]) : ''}</td>
+          <td class="c">${er && er[1] !== '' ? esc(er[1]) : ''}</td>
+          <td class="r">${er ? fmtBaht(er[2]) : ''}</td>
+          <td>${dr ? esc(dr[0]) : ''}</td>
+          <td class="r">${dr ? fmtBaht(dr[1]) : ''}</td>
         </tr>`;
       }
 
