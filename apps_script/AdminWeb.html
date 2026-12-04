@@ -420,7 +420,7 @@
           <div id="pageSub" class="page-sub">สรุปข้อมูลและเคสที่ควรตรวจสอบก่อนปิดงวด</div>
         </div>
         <div class="top-controls">
-          <input type="month" id="monthPicker" class="input month-input" />
+          <input type="month" id="monthPicker" class="input month-input" min="2026-12" />
           <span id="periodPill" class="pill pill-green">เปิดงวดอยู่</span>
           <button class="btn btn-ghost" onclick="recomputeMonth()">🔄 คำนวณใหม่</button>
         </div>
@@ -1192,8 +1192,17 @@
     function emptyState(ico, text) { return `<div class="empty"><div class="e-ico">${ico}</div>${esc(text)}</div>`; }
 
     window.addEventListener('load', () => {
-      $('monthPicker').value = ymNow();
-      $('monthPicker').addEventListener('change', () => { updatePageHeader(); loadInit(); });
+      const MIN_SYSTEM_YM = '2026-12';
+      const initYm = ymNow();
+      $('monthPicker').value = initYm < MIN_SYSTEM_YM ? MIN_SYSTEM_YM : initYm;
+      $('monthPicker').addEventListener('change', () => {
+        if (!$('monthPicker').value || $('monthPicker').value < MIN_SYSTEM_YM) {
+          $('monthPicker').value = MIN_SYSTEM_YM;
+          toast('ระบบเริ่มใช้งานตั้งแต่เดือนธันวาคม 2569 เป็นต้นไปครับ', 'info');
+        }
+        updatePageHeader();
+        loadInit();
+      });
       $('empSelect').addEventListener('change', () => loadPerson());
       $('adminSecretInput').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
       $('importInput').addEventListener('input', () => {
