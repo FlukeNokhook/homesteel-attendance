@@ -836,6 +836,7 @@
                   <span>รวมพนักงานที่ลาออกแล้ว</span>
                 </label>
               </div>
+              <div id="pvdDashScopeNote" style="font-size:12.5px; color:#475569; margin-bottom:10px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;"></div>
               <div id="pvdDashStats" class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px;"></div>
               <div id="pvdDashBody"></div>
             </div>
@@ -872,6 +873,7 @@
                 <span>รวมพนักงานที่ลาออกแล้ว</span>
               </label>
             </div>
+            <div id="ytdDashScopeNote" style="font-size:12.5px; color:#475569; margin-bottom:10px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;"></div>
             <div id="ytdDashStats" class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px;"></div>
             <div id="ytdDashBody"></div>
           </div>
@@ -1246,7 +1248,11 @@
           loadPayroll();
           loadBonuses();
           if (!$('psub-commission').classList.contains('hidden')) loadCommission();
-          if (!$('psub-pvd').classList.contains('hidden')) loadPvdTab(true);
+          if (!$('psub-pvd').classList.contains('hidden')) {
+            loadPvdTab(true);
+            if (PVD_VIEW === 'dashboard' && PVD_DASH_CACHE) renderPvdDashboard();
+          }
+          if (!$('psub-ytd').classList.contains('hidden') && YTD_DASH_CACHE) renderYtdDashboard();
         }
         if (STATE.currentTab === 'accounting') loadAccountingSummary();
       } catch (err) {
@@ -4231,9 +4237,17 @@
     function renderPvdDashboard() {
       const data = PVD_DASH_CACHE;
       if (!data || !data.rows || !data.rows.length) {
+        if ($('pvdDashScopeNote')) $('pvdDashScopeNote').innerHTML = '';
         $('pvdDashStats').innerHTML = '';
         $('pvdDashBody').innerHTML = emptyState('📊', 'ยังไม่มีข้อมูลในชีต PVD_Ledger — กด "📥 นำเข้าประวัติ PVD (Excel/CSV)" ด้านบนเพื่อนำเข้าข้อมูลเก่าได้เลยครับ');
         return;
+      }
+
+      const curYm = $('monthPicker') ? $('monthPicker').value : '';
+      const latestYm = data.rows[0] ? data.rows[0].year_month : '';
+      if ($('pvdDashScopeNote')) {
+        $('pvdDashScopeNote').innerHTML = `<span>📌 แสดงข้อมูลทั้งหมดถึงเดือนล่าสุด <b>${esc(latestYm ? ymLabel(latestYm) : '-')}</b></span>` +
+          (curYm ? ` <span class="pill pill-blue" style="font-size:11.5px;">แถบสีฟ้า = งวดที่เลือกด้านบน (${esc(ymLabel(curYm))})</span>` : '');
       }
 
       const selYear = $('pvdDashYear').value || 'ALL';
@@ -4289,12 +4303,14 @@
         }).reverse(); // แสดงเดือนล่าสุดไว้ด้านบน
 
         const rowsHtml = withRun.map((r, idx) => {
+          const isCur = curYm && r.year_month === curYm;
           const srcTag = r.source === 'AUTO_SYNC'
             ? '<span class="pill pill-blue" style="font-size:11px;">ระบบ</span>'
             : '<span class="pill pill-amber" style="font-size:11px;">Excel เดิม</span>';
-          return `<tr>
+          const curTag = isCur ? ' <span class="pill pill-blue" style="font-size:10.5px; padding:1px 6px;">งวดที่เลือก</span>' : '';
+          return `<tr style="${isCur ? 'background:#eff6ff; box-shadow:inset 3px 0 0 var(--brand);' : ''}">
             <td>${withRun.length - idx}</td>
-            <td><b>${esc(ymLabel(r.year_month))}</b> <span class="card-sub mono">(${esc(r.year_month)})</span></td>
+            <td><b>${esc(ymLabel(r.year_month))}</b> <span class="card-sub mono">(${esc(r.year_month)})</span>${curTag}</td>
             <td class="num mono">${r.installment ? 'งวด ' + r.installment : '-'}</td>
             <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(r.emp_contribution)}</td>
             <td class="num mono" style="color:#1d4ed8; font-weight:600;">${fmtBaht(r.company_contribution)}</td>
@@ -4424,8 +4440,10 @@
             </td>
           </tr>`;
         }
-        return `<tr style="cursor:pointer; ${isOpen ? 'background:#eff6ff;' : ''}" onclick="togglePvdDashMonth('${esc(m.year_month)}')">
-          <td><b>${esc(ymLabel(m.year_month))}</b> <span class="card-sub mono">(${esc(m.year_month)})</span></td>
+        const isCur = curYm && m.year_month === curYm;
+        const curTag = isCur ? ' <span class="pill pill-blue" style="font-size:10.5px; padding:1px 6px;">งวดที่เลือก</span>' : '';
+        return `<tr style="cursor:pointer; ${isOpen || isCur ? 'background:#eff6ff;' : ''} ${isCur ? 'box-shadow:inset 3px 0 0 var(--brand);' : ''}" onclick="togglePvdDashMonth('${esc(m.year_month)}')">
+          <td><b>${esc(ymLabel(m.year_month))}</b> <span class="card-sub mono">(${esc(m.year_month)})</span>${curTag}</td>
           <td class="num mono">${m.installment ? 'งวด ' + m.installment : '-'}</td>
           <td class="num mono">${m.items.length} คน</td>
           <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(m.emp)}</td>
@@ -4578,9 +4596,17 @@
     function renderYtdDashboard() {
       const data = YTD_DASH_CACHE;
       if (!data || !data.rows || !data.rows.length) {
+        if ($('ytdDashScopeNote')) $('ytdDashScopeNote').innerHTML = '';
         $('ytdDashStats').innerHTML = '';
         $('ytdDashBody').innerHTML = emptyState('📈', 'ยังไม่มีข้อมูลในชีต YTD_Ledger — กด "📥 นำเข้าประวัติ YTD (Excel/CSV)" ด้านบนเพื่อนำเข้าข้อมูลเก่าได้เลยครับ');
         return;
+      }
+
+      const curYm = $('monthPicker') ? $('monthPicker').value : '';
+      const latestYm = data.rows[0] ? data.rows[0].year_month : '';
+      if ($('ytdDashScopeNote')) {
+        $('ytdDashScopeNote').innerHTML = `<span>📌 แสดงข้อมูลทั้งหมดถึงเดือนล่าสุด <b>${esc(latestYm ? ymLabel(latestYm) : '-')}</b></span>` +
+          (curYm ? ` <span class="pill pill-blue" style="font-size:11.5px;">แถบสีฟ้า = งวดที่เลือกด้านบน (${esc(ymLabel(curYm))})</span>` : '');
       }
 
       const selYear = $('ytdDashYear').value || 'ALL';
@@ -4636,12 +4662,14 @@
         }).reverse();
 
         const rowsHtml = withRun.map((r, idx) => {
+          const isCur = curYm && r.year_month === curYm;
           const srcTag = r.source === 'AUTO_SYNC'
             ? '<span class="pill pill-blue" style="font-size:11px;">ระบบ</span>'
             : '<span class="pill pill-amber" style="font-size:11px;">Excel เดิม</span>';
-          return `<tr>
+          const curTag = isCur ? ' <span class="pill pill-blue" style="font-size:10.5px; padding:1px 6px;">งวดที่เลือก</span>' : '';
+          return `<tr style="${isCur ? 'background:#eff6ff; box-shadow:inset 3px 0 0 var(--brand);' : ''}">
             <td>${withRun.length - idx}</td>
-            <td><b>${esc(ymLabel(r.year_month))}</b> <span class="card-sub mono">(${esc(r.year_month)})</span></td>
+            <td><b>${esc(ymLabel(r.year_month))}</b> <span class="card-sub mono">(${esc(r.year_month)})</span>${curTag}</td>
             <td class="num mono" style="color:#166534; font-weight:600;">${fmtBaht(r.income)}</td>
             <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(r.tax)}</td>
             <td class="num mono" style="color:#1d4ed8; font-weight:600;">${fmtBaht(r.sso)}</td>
@@ -4770,8 +4798,10 @@
             </td>
           </tr>`;
         }
-        return `<tr style="cursor:pointer; ${isOpen ? 'background:#eff6ff;' : ''}" onclick="toggleYtdDashMonth('${esc(m.year_month)}')">
-          <td><b>${esc(ymLabel(m.year_month))}</b> <span class="card-sub mono">(${esc(m.year_month)})</span></td>
+        const isCur = curYm && m.year_month === curYm;
+        const curTag = isCur ? ' <span class="pill pill-blue" style="font-size:10.5px; padding:1px 6px;">งวดที่เลือก</span>' : '';
+        return `<tr style="cursor:pointer; ${isOpen || isCur ? 'background:#eff6ff;' : ''} ${isCur ? 'box-shadow:inset 3px 0 0 var(--brand);' : ''}" onclick="toggleYtdDashMonth('${esc(m.year_month)}')">
+          <td><b>${esc(ymLabel(m.year_month))}</b> <span class="card-sub mono">(${esc(m.year_month)})</span>${curTag}</td>
           <td class="num mono">${m.items.length} คน</td>
           <td class="num mono" style="color:#166534; font-weight:700;">${fmtBaht(m.income)}</td>
           <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(m.tax)}</td>
