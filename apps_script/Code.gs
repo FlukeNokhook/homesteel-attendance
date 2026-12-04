@@ -427,3 +427,13 @@ function adminGetPvdDashboard(adminSecret) {
   verifyAdminSecret(adminSecret);
   return getPvdDashboardData();
 }
+
+function adminImportYtdLedgerCsv(adminSecret, csvText) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => importYtdLedgerCsv(csvText, 'ADMIN'));
+}
+
+function adminGetYtdDashboard(adminSecret) {
+  verifyAdminSecret(adminSecret);
+  return getYtdDashboardData();
+}

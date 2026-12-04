@@ -577,6 +577,7 @@
           <button class="subtab-btn" data-psub="measure" onclick="switchPayrollSub('measure')">📏 ค่าวัดหน้างาน <span id="measureCountBadge" class="pill pill-blue" style="padding:1px 7px; font-size:11px;">0</span></button>
           <button class="subtab-btn" data-psub="commission" onclick="switchPayrollSub('commission')">💎 ค่าคอมมิชชั่น</button>
           <button class="subtab-btn" data-psub="pvd" onclick="switchPayrollSub('pvd')">🏦 กองทุนสำรองฯ (PVD)</button>
+          <button class="subtab-btn" data-psub="ytd" onclick="switchPayrollSub('ytd')">📈 ยอดสะสมรายปี (YTD)</button>
         </div>
 
         <!-- Sub-tab 1: Summary & Pay Slips -->
@@ -838,6 +839,41 @@
               <div id="pvdDashStats" class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px;"></div>
               <div id="pvdDashBody"></div>
             </div>
+          </div>
+        </div>
+
+        <!-- Sub-tab 6: Year-to-Date Accumulated Summary (ยอดสะสมรายปี YTD) -->
+        <div id="psub-ytd" class="hidden">
+          <div class="card">
+            <div class="card-head" style="gap:10px; flex-wrap:wrap;">
+              <div>
+                <h3 class="card-title">📈 ยอดสะสมรายปี (Year to Date — YTD)</h3>
+                <div class="card-sub">รายได้สะสม (Net Pay) • ภาษีสะสม • ประกันสังคมสะสม — แยกตามปีปฏิทินและแสดงอัตโนมัติบน Pay Slip</div>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:flex-start;">
+                <button class="btn btn-soft-blue btn-sm" onclick="openImportYtdModal()">📥 นำเข้าประวัติ YTD (Excel/CSV)</button>
+                <button class="btn btn-ghost btn-sm" onclick="loadYtdDashboard(true)">🔄 รีเฟรช Dashboard</button>
+              </div>
+            </div>
+
+            <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:12px 14px; background:#f8fafc; border:1px solid var(--border); border-radius:12px; margin-bottom:14px;">
+              <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600;">
+                  <span>ปี:</span>
+                  <select id="ytdDashYear" class="input" style="width:auto; min-width:140px; padding:6px 10px;" onchange="renderYtdDashboard()"></select>
+                </label>
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600;">
+                  <span>พนักงาน:</span>
+                  <select id="ytdDashEmp" class="input" style="width:auto; min-width:210px; padding:6px 10px;" onchange="renderYtdDashboard()"></select>
+                </label>
+              </div>
+              <label style="display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:600; color:#334155; cursor:pointer; user-select:none;">
+                <input type="checkbox" id="ytdDashIncludeResigned" checked onchange="onYtdDashResignedToggle()" style="width:16px; height:16px; accent-color:var(--brand); cursor:pointer;" />
+                <span>รวมพนักงานที่ลาออกแล้ว</span>
+              </label>
+            </div>
+            <div id="ytdDashStats" class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px;"></div>
+            <div id="ytdDashBody"></div>
           </div>
         </div>
       </section>
@@ -3008,9 +3044,9 @@
               <tr><th>ประเภทเงิน</th><th class="r">จำนวนเงินรวม</th></tr>
             </thead>
             <tbody>
-              <tr><td>รายได้สะสม (งวดนี้)</td><td class="r">${fmtBaht(e.net_pay)}</td></tr>
-              <tr><td>ภาษีสะสม (งวดนี้)</td><td class="r">${fmtBaht(e.tax || 0)}</td></tr>
-              <tr><td>ประกันสังคมสะสม (งวดนี้)</td><td class="r">${fmtBaht(e.sso || 0)}</td></tr>
+              <tr><td>รายได้สะสม</td><td class="r">${fmtBaht(e.ytd_income !== undefined ? e.ytd_income : Math.max(0, Number(e.net_pay) || 0))}</td></tr>
+              <tr><td>ภาษีสะสม</td><td class="r">${fmtBaht(e.ytd_tax !== undefined ? e.ytd_tax : Math.abs(Number(e.tax) || 0))}</td></tr>
+              <tr><td>ประกันสังคมสะสม</td><td class="r">${fmtBaht(e.ytd_sso !== undefined ? e.ytd_sso : Math.abs(Number(e.sso) || 0))}</td></tr>
             </tbody>
           </table>
         </div>
@@ -3248,10 +3284,11 @@
 
     function switchPayrollSub(sub) {
       document.querySelectorAll('.subtab-btn[data-psub]').forEach(b => b.classList.toggle('active', b.dataset.psub === sub));
-      ['summary', 'frame', 'measure', 'commission', 'pvd'].forEach(s => $('psub-' + s).classList.toggle('hidden', s !== sub));
+      ['summary', 'frame', 'measure', 'commission', 'pvd', 'ytd'].forEach(s => $('psub-' + s).classList.toggle('hidden', s !== sub));
       if (sub === 'summary') loadPayroll();
       else if (sub === 'commission') loadCommission();
       else if (sub === 'pvd') loadPvdTab(false);
+      else if (sub === 'ytd') loadYtdDashboard(false);
       else { populateBonusEmpControls(); loadBonuses(); }
     }
 
@@ -4447,6 +4484,350 @@
                 <td class="num mono" style="color:var(--red);">${fmtBaht(totEmp)}</td>
                 <td class="num mono" style="color:#1d4ed8;">${fmtBaht(totCo)}</td>
                 <td class="num mono" style="color:#166534;">${fmtBaht(totAll)}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table></div>
+        </div>`;
+    }
+
+    let YTD_DASH_CACHE = null;
+    let YTD_DASH_EXPANDED_YM = {};
+
+    function openImportYtdModal() {
+      const root = $('modalRoot');
+      root.innerHTML = `<div class="modal-bg"><div class="modal wide">
+        <h3>📥 นำเข้าประวัติยอดสะสมรายปี (YTD)</h3>
+        <p>คัดลอก (Ctrl+C) จากไฟล์ Excel เดิม หรือวางข้อมูล CSV (รูปแบบ: <code>งวด,ปี,เดือน,รหัสพนักงาน,ชื่อ-นามสกุล,ชื่อเล่น,YTD Income,YTD Tax,YTD SSO[,YTD Uniform]</code>)<br>ระบบจะแปลงยอดสะสม YTD เป็นยอดรายเดือนและเก็บลงชีต <b>YTD_Ledger</b> อัตโนมัติ (วางซ้ำได้ไม่เกิดแถวซ้ำ) แล้วนำไปแสดงบน Pay Slip และ Dashboard ทันทีครับ</p>
+        <textarea id="ytdCsvInput" class="textarea mono" rows="10" placeholder="2026-01-01,2026,1,0001001,สุรพงศ์ ไตรปิยะวงษ์,Gop,53300,0,0,0"></textarea>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" id="ytdImpCancel">ยกเลิก</button>
+          <button class="btn btn-primary" id="ytdImpGo">📥 นำเข้าข้อมูลเลย</button>
+        </div>
+      </div></div>`;
+      $('ytdImpCancel').onclick = () => { root.innerHTML = ''; };
+      root.querySelector('.modal-bg').onclick = e => { if (e.target.classList.contains('modal-bg')) root.innerHTML = ''; };
+      $('ytdImpGo').onclick = async () => {
+        const txt = $('ytdCsvInput').value.trim();
+        if (!txt) { toast('กรุณาวางข้อมูลก่อนนำเข้าครับ', 'error'); return; }
+        root.innerHTML = '';
+        try {
+          const res = await call('adminImportYtdLedgerCsv', txt);
+          toast(`นำเข้าประวัติ YTD สำเร็จ! เพิ่มใหม่ ${res.inserted} แถว / อัปเดต ${res.updated} แถว`, 'success');
+          YTD_DASH_CACHE = null;
+          await loadPayroll();
+          loadYtdDashboard(true);
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    }
+
+    async function loadYtdDashboard(forceReload) {
+      try {
+        if (forceReload || !YTD_DASH_CACHE) {
+          $('ytdDashBody').innerHTML = '<div style="text-align:center; padding:32px; color:var(--muted);">กำลังโหลดข้อมูลประวัติ YTD...</div>';
+          YTD_DASH_CACHE = await call('adminGetYtdDashboard');
+          populateYtdDashFilters();
+        }
+        renderYtdDashboard();
+      } catch (err) {
+        $('ytdDashBody').innerHTML = emptyState('⚠️', err.message || 'โหลดข้อมูล YTD Dashboard ไม่สำเร็จ');
+      }
+    }
+
+    function populateYtdDashFilters() {
+      const data = YTD_DASH_CACHE || { years: [], employees: [] };
+      const yrSel = $('ytdDashYear');
+      const prevYr = yrSel.value || (data.years && data.years.length ? data.years[0] : 'ALL');
+      yrSel.innerHTML = `<option value="ALL">ทุกปี (รวมทั้งหมด)</option>` +
+        (data.years || []).map(y => `<option value="${esc(y)}">ปี พ.ศ. ${Number(y) + 543} (${esc(y)})</option>`).join('');
+      if ([...yrSel.options].some(o => o.value === prevYr)) yrSel.value = prevYr;
+      refreshYtdDashEmpOptions();
+    }
+
+    function refreshYtdDashEmpOptions() {
+      const data = YTD_DASH_CACHE || { employees: [] };
+      const incResigned = $('ytdDashIncludeResigned').checked;
+      const empSel = $('ytdDashEmp');
+      const prevEmp = empSel.value || 'ALL';
+      const emps = (data.employees || []).filter(e => incResigned || e.is_active);
+      empSel.innerHTML = `<option value="ALL">พนักงานทุกคน (${emps.length} คน)</option>` +
+        emps.map(e => {
+          const nick = e.nickname && e.nickname !== e.name ? ` (${e.nickname})` : '';
+          const tag = e.is_active ? '' : ' [ลาออกแล้ว]';
+          return `<option value="${esc(e.norm_code)}">${esc(e.name)}${esc(nick)}${tag}</option>`;
+        }).join('');
+      if ([...empSel.options].some(o => o.value === prevEmp)) empSel.value = prevEmp;
+      else empSel.value = 'ALL';
+    }
+
+    function onYtdDashResignedToggle() {
+      refreshYtdDashEmpOptions();
+      renderYtdDashboard();
+    }
+
+    function selectYtdDashEmp(normCode) {
+      $('ytdDashEmp').value = normCode || 'ALL';
+      renderYtdDashboard();
+    }
+
+    function toggleYtdDashMonth(ym) {
+      YTD_DASH_EXPANDED_YM[ym] = !YTD_DASH_EXPANDED_YM[ym];
+      renderYtdDashboard();
+    }
+
+    function renderYtdDashboard() {
+      const data = YTD_DASH_CACHE;
+      if (!data || !data.rows || !data.rows.length) {
+        $('ytdDashStats').innerHTML = '';
+        $('ytdDashBody').innerHTML = emptyState('📈', 'ยังไม่มีข้อมูลในชีต YTD_Ledger — กด "📥 นำเข้าประวัติ YTD (Excel/CSV)" ด้านบนเพื่อนำเข้าข้อมูลเก่าได้เลยครับ');
+        return;
+      }
+
+      const selYear = $('ytdDashYear').value || 'ALL';
+      const selEmp = $('ytdDashEmp').value || 'ALL';
+      const incResigned = $('ytdDashIncludeResigned').checked;
+
+      const filtered = data.rows.filter(r => {
+        if (!incResigned && !r.is_active) return false;
+        if (selYear !== 'ALL' && r.year !== selYear) return false;
+        if (selEmp !== 'ALL' && r.norm_code !== selEmp) return false;
+        return true;
+      });
+
+      let totInc = 0, totTax = 0, totSso = 0;
+      const ymSet = new Set();
+      const empSet = new Set();
+      filtered.forEach(r => {
+        totInc += r.income;
+        totTax += r.tax;
+        totSso += r.sso;
+        ymSet.add(r.year_month);
+        empSet.add(r.norm_code);
+      });
+
+      $('ytdDashStats').innerHTML = [
+        statCard('💵', 'var(--green-soft)', 'รายได้สะสมรวม (Net)', fmtBaht(totInc), 'บาท'),
+        statCard('🧾', 'var(--red-soft)', 'ภาษีสะสมรวม', fmtBaht(totTax), 'บาท'),
+        statCard('🏥', 'var(--brand-soft)', 'ประกันสังคมสะสมรวม', fmtBaht(totSso), 'บาท'),
+        statCard('📅', 'var(--amber-soft)', 'จำนวนงวดที่บันทึก', `${ymSet.size} เดือน`, `${empSet.size} คน`)
+      ].join('');
+
+      if (!filtered.length) {
+        $('ytdDashBody').innerHTML = emptyState('🔎', 'ไม่พบข้อมูล YTD ตามเงื่อนไขที่เลือกครับ');
+        return;
+      }
+
+      if (selEmp !== 'ALL') {
+        const empInfo = (data.employees || []).find(e => e.norm_code === selEmp) || filtered[0];
+        const nick = empInfo.nickname && empInfo.nickname !== empInfo.name ? ` (${empInfo.nickname})` : '';
+        const statusPill = empInfo.is_active
+          ? '<span class="pill pill-green">พนักงานปัจจุบัน</span>'
+          : '<span class="pill pill-amber">ลาออกแล้ว</span>';
+
+        // คำนวณยอดสะสม YTD ต่อเนื่อง (รีเซ็ตทุกต้นปีใหม่)
+        const asc = [...filtered].sort((a, b) => a.year_month.localeCompare(b.year_month));
+        let runYr = '', runInc = 0, runTax = 0, runSso = 0;
+        const withRun = asc.map(r => {
+          if (r.year !== runYr) { runYr = r.year; runInc = 0; runTax = 0; runSso = 0; }
+          runInc = Math.round((runInc + r.income) * 100) / 100;
+          runTax = Math.round((runTax + r.tax) * 100) / 100;
+          runSso = Math.round((runSso + r.sso) * 100) / 100;
+          return { ...r, runInc, runTax, runSso };
+        }).reverse();
+
+        const rowsHtml = withRun.map((r, idx) => {
+          const srcTag = r.source === 'AUTO_SYNC'
+            ? '<span class="pill pill-blue" style="font-size:11px;">ระบบ</span>'
+            : '<span class="pill pill-amber" style="font-size:11px;">Excel เดิม</span>';
+          return `<tr>
+            <td>${withRun.length - idx}</td>
+            <td><b>${esc(ymLabel(r.year_month))}</b> <span class="card-sub mono">(${esc(r.year_month)})</span></td>
+            <td class="num mono" style="color:#166534; font-weight:600;">${fmtBaht(r.income)}</td>
+            <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(r.tax)}</td>
+            <td class="num mono" style="color:#1d4ed8; font-weight:600;">${fmtBaht(r.sso)}</td>
+            <td class="num mono" style="background:#f0fdf4; color:#166534; font-weight:700;">${fmtBaht(r.runInc)}</td>
+            <td class="num mono" style="background:#fef2f2; color:#991b1b; font-weight:600;">${fmtBaht(r.runTax)}</td>
+            <td class="num mono" style="background:#eff6ff; color:#1e3a8a; font-weight:700;">${fmtBaht(r.runSso)}</td>
+            <td>${srcTag}</td>
+          </tr>`;
+        }).join('');
+
+        $('ytdDashBody').innerHTML = `
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:12px 14px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:12px; margin-bottom:14px;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="selectYtdDashEmp('ALL')">← กลับดูทุกคน</button>
+              <div style="font-size:15px; font-weight:700; color:#1e3a8a;">${esc(empInfo.name)}${esc(nick)} <span class="card-sub mono">(${esc(empInfo.code)})</span></div>
+              ${statusPill}
+            </div>
+            <div class="card-sub">รายได้สะสม <b>${fmtBaht(totInc)}</b> บ. • ภาษีสะสม <b>${fmtBaht(totTax)}</b> บ. • ประกันสังคมสะสม <b>${fmtBaht(totSso)}</b> บ.</div>
+          </div>
+          <div class="table-wrap sticky-head"><table>
+            <thead>
+              <tr>
+                <th style="width:42px;">#</th>
+                <th>เดือน / ปี</th>
+                <th class="num">รายได้งวดนี้</th>
+                <th class="num">ภาษีงวดนี้</th>
+                <th class="num">ประกันสังคมงวดนี้</th>
+                <th class="num" style="background:#ecfdf5; color:#166534;">รายได้สะสม (YTD)</th>
+                <th class="num" style="background:#fee2e2; color:#991b1b;">ภาษีสะสม (YTD)</th>
+                <th class="num" style="background:#eff6ff; color:#1e3a8a;">ประกันสังคมสะสม (YTD)</th>
+                <th>ที่มา</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+            <tfoot>
+              <tr style="background:#f1f5f9; font-weight:700; border-top:2px solid #cbd5e1;">
+                <td colspan="2" style="text-align:right;">รวมทั้งหมด (${withRun.length} เดือน)</td>
+                <td class="num mono" style="color:#166534;">${fmtBaht(totInc)}</td>
+                <td class="num mono" style="color:var(--red);">${fmtBaht(totTax)}</td>
+                <td class="num mono" style="color:#1d4ed8;">${fmtBaht(totSso)}</td>
+                <td class="num mono" style="background:#ecfdf5; color:#166534;">${fmtBaht(totInc)}</td>
+                <td class="num mono" style="background:#fee2e2; color:#991b1b;">${fmtBaht(totTax)}</td>
+                <td class="num mono" style="background:#eff6ff; color:#1e3a8a;">${fmtBaht(totSso)}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table></div>`;
+        return;
+      }
+
+      const byEmp = {};
+      const byMonth = {};
+      filtered.forEach(r => {
+        if (!byEmp[r.norm_code]) {
+          byEmp[r.norm_code] = {
+            norm_code: r.norm_code, code: r.code, name: r.name, nickname: r.nickname,
+            is_active: r.is_active, months: 0, income: 0, tax: 0, sso: 0, firstYm: r.year_month, lastYm: r.year_month
+          };
+        }
+        const pe = byEmp[r.norm_code];
+        pe.months++;
+        pe.income = Math.round((pe.income + r.income) * 100) / 100;
+        pe.tax = Math.round((pe.tax + r.tax) * 100) / 100;
+        pe.sso = Math.round((pe.sso + r.sso) * 100) / 100;
+        if (r.year_month < pe.firstYm) pe.firstYm = r.year_month;
+        if (r.year_month > pe.lastYm) pe.lastYm = r.year_month;
+
+        if (!byMonth[r.year_month]) {
+          byMonth[r.year_month] = { year_month: r.year_month, income: 0, tax: 0, sso: 0, items: [] };
+        }
+        const pm = byMonth[r.year_month];
+        pm.income = Math.round((pm.income + r.income) * 100) / 100;
+        pm.tax = Math.round((pm.tax + r.tax) * 100) / 100;
+        pm.sso = Math.round((pm.sso + r.sso) * 100) / 100;
+        pm.items.push(r);
+      });
+
+      const empList = Object.values(byEmp).sort((a, b) => {
+        if (a.is_active !== b.is_active) return a.is_active ? -1 : 1;
+        return a.code.localeCompare(b.code);
+      });
+      const empRowsHtml = empList.map((e, i) => {
+        const nick = e.nickname && e.nickname !== e.name ? ` <span class="card-sub">(${esc(e.nickname)})</span>` : '';
+        const resBadge = e.is_active ? '' : ' <span class="pill pill-amber" style="font-size:10.5px; padding:1px 6px;">ลาออกแล้ว</span>';
+        return `<tr style="cursor:pointer; ${e.is_active ? '' : 'background:#fffbeb;'}" onclick="selectYtdDashEmp('${esc(e.norm_code)}')" title="คลิกเพื่อดูรายละเอียดรายเดือนของพนักงานคนนี้">
+          <td>${i + 1}</td>
+          <td><b>${esc(e.name)}</b>${nick}${resBadge}<div class="card-sub mono">${esc(e.code)} • ${esc(e.firstYm)} ถึง ${esc(e.lastYm)}</div></td>
+          <td class="num mono">${e.months} เดือน</td>
+          <td class="num mono" style="color:#166534; font-weight:700;">${fmtBaht(e.income)}</td>
+          <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(e.tax)}</td>
+          <td class="num mono" style="color:#1d4ed8; font-weight:600;">${fmtBaht(e.sso)}</td>
+          <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); selectYtdDashEmp('${esc(e.norm_code)}')">ดูรายเดือน ›</button></td>
+        </tr>`;
+      }).join('');
+
+      const monthList = Object.values(byMonth).sort((a, b) => b.year_month.localeCompare(a.year_month));
+      const monthRowsHtml = monthList.map(m => {
+        const isOpen = !!YTD_DASH_EXPANDED_YM[m.year_month];
+        let detailRow = '';
+        if (isOpen) {
+          const subRows = [...m.items].sort((a, b) => a.code.localeCompare(b.code)).map(it => {
+            const nick = it.nickname && it.nickname !== it.name ? ` (${it.nickname})` : '';
+            const resTag = it.is_active ? '' : ' <span class="pill pill-amber" style="font-size:10px; padding:0 5px;">ลาออกแล้ว</span>';
+            return `<tr>
+              <td style="padding:5px 10px;">
+                <a href="javascript:void(0)" onclick="selectYtdDashEmp('${esc(it.norm_code)}')" style="color:#1e3a8a; font-weight:600; text-decoration:none;">${esc(it.name)}${esc(nick)}</a>${resTag}
+                <span class="card-sub mono" style="margin-left:4px;">(${esc(it.code)})</span>
+              </td>
+              <td class="num mono" style="padding:5px 10px; color:#166534; font-weight:600;">${fmtBaht(it.income)}</td>
+              <td class="num mono" style="padding:5px 10px; color:var(--red);">${fmtBaht(it.tax)}</td>
+              <td class="num mono" style="padding:5px 10px; color:#1d4ed8;">${fmtBaht(it.sso)}</td>
+            </tr>`;
+          }).join('');
+          detailRow = `<tr>
+            <td colspan="6" style="background:#f8fafc; padding:10px 14px; border-bottom:2px solid #cbd5e1;">
+              <div style="font-size:12px; font-weight:700; color:#475569; margin-bottom:6px;">รายละเอียดประจำเดือน ${esc(ymLabel(m.year_month))} (${m.items.length} คน) — คลิกชื่อเพื่อดูประวัติทั้งหมดของคนนั้น</div>
+              <table style="width:100%; background:#fff; border:1px solid #e2e8f0; border-radius:8px; overflow:hidden;">
+                <thead><tr style="background:#f1f5f9;">
+                  <th style="padding:6px 10px; font-size:12px;">พนักงาน</th>
+                  <th class="num" style="padding:6px 10px; font-size:12px;">รายได้ (Net)</th>
+                  <th class="num" style="padding:6px 10px; font-size:12px;">ภาษี</th>
+                  <th class="num" style="padding:6px 10px; font-size:12px;">ประกันสังคม</th>
+                </tr></thead>
+                <tbody>${subRows}</tbody>
+              </table>
+            </td>
+          </tr>`;
+        }
+        return `<tr style="cursor:pointer; ${isOpen ? 'background:#eff6ff;' : ''}" onclick="toggleYtdDashMonth('${esc(m.year_month)}')">
+          <td><b>${esc(ymLabel(m.year_month))}</b> <span class="card-sub mono">(${esc(m.year_month)})</span></td>
+          <td class="num mono">${m.items.length} คน</td>
+          <td class="num mono" style="color:#166534; font-weight:700;">${fmtBaht(m.income)}</td>
+          <td class="num mono" style="color:var(--red); font-weight:600;">${fmtBaht(m.tax)}</td>
+          <td class="num mono" style="color:#1d4ed8; font-weight:600;">${fmtBaht(m.sso)}</td>
+          <td style="text-align:right;"><button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); toggleYtdDashMonth('${esc(m.year_month)}')">${isOpen ? 'ซ่อน ▴' : 'ดูรายคน ▾'}</button></td>
+        </tr>${detailRow}`;
+      }).join('');
+
+      $('ytdDashBody').innerHTML = `
+        <div style="margin-bottom:20px;">
+          <div style="font-weight:700; font-size:14.5px; margin-bottom:8px; color:#0f172a;">👥 สรุปยอดสะสมแยกรายบุคคล <span class="card-sub">(คลิกที่ชื่อพนักงานเพื่อดูแจกแจงรายเดือน)</span></div>
+          <div class="table-wrap sticky-head"><table>
+            <thead>
+              <tr>
+                <th style="width:36px;">#</th>
+                <th>ชื่อ-สกุล (ชื่อเล่น)</th>
+                <th class="num">จำนวนงวด</th>
+                <th class="num">รายได้สะสม (Net)</th>
+                <th class="num">ภาษีสะสม</th>
+                <th class="num">ประกันสังคมสะสม</th>
+                <th style="width:110px;"></th>
+              </tr>
+            </thead>
+            <tbody>${empRowsHtml}</tbody>
+            <tfoot>
+              <tr style="background:#f1f5f9; font-weight:700; border-top:2px solid #cbd5e1;">
+                <td colspan="3" style="text-align:right;">รวมทั้งหมด (${empList.length} คน)</td>
+                <td class="num mono" style="color:#166534;">${fmtBaht(totInc)}</td>
+                <td class="num mono" style="color:var(--red);">${fmtBaht(totTax)}</td>
+                <td class="num mono" style="color:#1d4ed8;">${fmtBaht(totSso)}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table></div>
+        </div>
+
+        <div>
+          <div style="font-weight:700; font-size:14.5px; margin-bottom:8px; color:#0f172a;">📅 แจกแจงรายละเอียดรายเดือน <span class="card-sub">(คลิกที่เดือนเพื่อกางดูยอดของแต่ละคนในเดือนนั้น)</span></div>
+          <div class="table-wrap sticky-head"><table>
+            <thead>
+              <tr>
+                <th>เดือน / ปี</th>
+                <th class="num">จำนวนพนักงาน</th>
+                <th class="num">รายได้รวม (Net)</th>
+                <th class="num">ภาษีรวม</th>
+                <th class="num">ประกันสังคมรวม</th>
+                <th style="width:105px;"></th>
+              </tr>
+            </thead>
+            <tbody>${monthRowsHtml}</tbody>
+            <tfoot>
+              <tr style="background:#f1f5f9; font-weight:700; border-top:2px solid #cbd5e1;">
+                <td colspan="2" style="text-align:right;">รวมทั้งหมด (${monthList.length} เดือน)</td>
+                <td class="num mono" style="color:#166534;">${fmtBaht(totInc)}</td>
+                <td class="num mono" style="color:var(--red);">${fmtBaht(totTax)}</td>
+                <td class="num mono" style="color:#1d4ed8;">${fmtBaht(totSso)}</td>
                 <td></td>
               </tr>
             </tfoot>

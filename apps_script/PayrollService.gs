@@ -432,6 +432,7 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
   SpreadsheetApp.flush();
   updateMonthlyAccountingSummary(yearMonth, actor);
   try { upsertPvdLedgerForMonth(yearMonth, actor); } catch (e) { Logger.log('upsertPvdLedgerForMonth skip: ' + e.message); }
+  try { upsertYtdLedgerForMonth(yearMonth, actor); } catch (e) { Logger.log('upsertYtdLedgerForMonth skip: ' + e.message); }
 
   repoAppendAuditLog(actor || 'admin', 'SYNC_PAYROLL', 'Calculation', yearMonth,
     null, { timeClockRows: tcData.length - 1, calcUpdated: calcUpdated, calcAdded: calcAdded }, 'ส่งข้อมูลเวลาเข้า Calculation + Time Clock');
@@ -492,6 +493,28 @@ function getPayrollDashboardData(yearMonth) {
     Logger.log('read PVD_Ledger skip: ' + e.message);
   }
 
+  // รวมยอดเงินสะสมรายปี (YTD: รายได้สุทธิ / ภาษี / ประกันสังคม) จาก YTD_Ledger ตั้งแต่มกราคมของปีนั้นจนถึงเดือนที่เลือก
+  const ytdIncomeByCode = {};
+  const ytdTaxByCode = {};
+  const ytdSsoByCode = {};
+  const ytdHasCurMonthSet = new Set();
+  const ymYear = ym.slice(0, 4);
+  try {
+    ensureYtdLedgerSheet();
+    repoReadAll(SHEETS.YTD_LEDGER).rows.forEach(r => {
+      const rym = String(r.year_month || '').trim();
+      if (!/^\d{4}-\d{2}$/.test(rym) || rym.slice(0, 4) !== ymYear || rym > ym) return;
+      const k = normEmpCode(r.code);
+      if (!k) return;
+      ytdIncomeByCode[k] = round2((ytdIncomeByCode[k] || 0) + (Number(r.income) || 0));
+      ytdTaxByCode[k] = round2((ytdTaxByCode[k] || 0) + Math.abs(Number(r.tax) || 0));
+      ytdSsoByCode[k] = round2((ytdSsoByCode[k] || 0) + Math.abs(Number(r.sso) || 0));
+      if (rym === ym) ytdHasCurMonthSet.add(k);
+    });
+  } catch (e) {
+    Logger.log('read YTD_Ledger skip: ' + e.message);
+  }
+
   // เช็กว่าเดือนนี้ทบยอดมัดจำยูนิฟอร์มไปแล้วหรือยัง (ใน Payroll_Monthly_Log)
   const uniAppliedSet = new Set();
   try {
@@ -521,6 +544,12 @@ function getPayrollDashboardData(yearMonth) {
       const paidUni = Number(prof.uniform_deposit_paid) || 0;
       const uniAccum = round2(uniAppliedSet.has(normK) ? paidUni : (paidUni + curUni));
       const pvdEmpAccum = round2((pvdEmpAccumByCode[normK] || 0) + (pvdHasCurMonthSet.has(normK) ? 0 : curPvd));
+      const curYtdInc = Math.max(0, round2(numVal(row[30])));
+      const curYtdTax = round2(Math.abs(numVal(row[29])));
+      const curYtdSso = round2(Math.abs(numVal(row[28])));
+      const ytdIncome = round2((ytdIncomeByCode[normK] || 0) + (ytdHasCurMonthSet.has(normK) ? 0 : curYtdInc));
+      const ytdTax = round2((ytdTaxByCode[normK] || 0) + (ytdHasCurMonthSet.has(normK) ? 0 : curYtdTax));
+      const ytdSso = round2((ytdSsoByCode[normK] || 0) + (ytdHasCurMonthSet.has(normK) ? 0 : curYtdSso));
       employees.push({
         rowIndex: r + 1,
         code: code, name: name, nickname: nickname, position: String(row[3] || ''),
@@ -541,6 +570,9 @@ function getPayrollDashboardData(yearMonth) {
         gross_income: numVal(row[27]), sso: numVal(row[28]), tax: numVal(row[29]), net_pay: numVal(row[30]),
         uniform_accum: uniAccum,
         pvd_emp_accum: pvdEmpAccum,
+        ytd_income: ytdIncome,
+        ytd_tax: ytdTax,
+        ytd_sso: ytdSso,
         bank: String(prof.bank_name || row[31] || ''), bank_account: String(prof.bank_account || row[32] || '')
       });
     } else {
@@ -2791,6 +2823,324 @@ function getPvdDashboardData() {
       emp_contribution: empAmt,
       company_contribution: coAmt,
       total: totAmt,
+      source: String(r.source || '').trim()
+    });
+  });
+
+  rows.sort((a, b) => {
+    if (a.year_month !== b.year_month) return a.year_month < b.year_month ? 1 : -1;
+    return a.norm_code < b.norm_code ? -1 : (a.norm_code > b.norm_code ? 1 : 0);
+  });
+
+  const years = Object.keys(yearSet).sort((a, b) => (a < b ? 1 : -1));
+  const employees = Object.keys(empMap).map(k => empMap[k]).sort((a, b) => {
+    if (a.is_active !== b.is_active) return a.is_active ? -1 : 1;
+    return a.code < b.code ? -1 : (a.code > b.code ? 1 : 0);
+  });
+
+  return {
+    ok: true,
+    rows: rows,
+    years: years,
+    employees: employees
+  };
+}
+
+/* ================= YTD Historical & Monthly Ledger (YTD_Ledger) ================= */
+
+const YTD_LEDGER_HEADERS = [
+  'year_month', 'code', 'name',
+  'income', 'tax', 'sso',
+  'source', 'updated_at'
+];
+
+function ensureYtdLedgerSheet() {
+  const db = repoGetMainDb();
+  let sh = db.getSheetByName(SHEETS.YTD_LEDGER);
+  if (!sh) {
+    sh = db.insertSheet(SHEETS.YTD_LEDGER);
+    sh.getRange(1, 1, 1, YTD_LEDGER_HEADERS.length).setValues([YTD_LEDGER_HEADERS])
+      .setFontWeight('bold').setBackground('#0f766e').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+    sh.getRange(2, 2, Math.max(1, sh.getMaxRows() - 1), 1).setNumberFormat('@');
+  }
+  return sh;
+}
+
+/**
+ * นำเข้าประวัติยอดสะสมรายปี (YTD) จาก Excel / CSV
+ * รูปแบบ: งวด,ปี,เดือน,รหัสพนักงาน,ชื่อ-นามสกุล,ชื่อเล่น,YTD Income,YTD Tax,YTD SSO[,YTD Uniform]
+ * ระบบจะแปลงยอดสะสม YTD -> ยอดรายเดือนให้อัตโนมัติ (เดือนนี้ - เดือนก่อนหน้าในปีเดียวกัน) และเก็บลง YTD_Ledger
+ */
+function importYtdLedgerCsv(csvText, actor) {
+  const text = String(csvText || '').trim();
+  if (!text) throw new Error('กรุณาวางข้อมูล YTD จาก Excel หรือ CSV ก่อนนำเข้าครับ');
+
+  const sh = ensureYtdLedgerSheet();
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const rawParsed = [];
+
+  const parseLine = (line) => {
+    if (line.indexOf('\t') !== -1) {
+      return line.split('\t').map(c => c.trim().replace(/^"|"$/g, ''));
+    }
+    const cols = [];
+    let cur = '', inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') { inQ = !inQ; continue; }
+      if (ch === ',' && !inQ) { cols.push(cur.trim()); cur = ''; continue; }
+      cur += ch;
+    }
+    cols.push(cur.trim());
+    return cols;
+  };
+  const cleanNum = (v) => Number(String(v || '0').replace(/,/g, '').trim()) || 0;
+
+  lines.forEach(line => {
+    const cols = parseLine(line);
+    if (cols.length < 9) return;
+    const periodStr = String(cols[0] || '').trim();
+    let ym = '';
+    const mIso = periodStr.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/);
+    const mSlash = periodStr.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (mIso) {
+      ym = mIso[1] + '-' + String(Number(mIso[2])).padStart(2, '0');
+    } else if (mSlash) {
+      const yNum = Number(mSlash[3]) > 2400 ? Number(mSlash[3]) - 543 : Number(mSlash[3]);
+      ym = yNum + '-' + String(Number(mSlash[2])).padStart(2, '0');
+    } else {
+      const yrCol = Number(cols[1]);
+      const moCol = Number(cols[2]);
+      if (yrCol >= 2000 && yrCol <= 2100 && moCol >= 1 && moCol <= 12) {
+        ym = yrCol + '-' + String(moCol).padStart(2, '0');
+      } else {
+        return; // ข้ามบรรทัดหัวตาราง
+      }
+    }
+
+    const rawCode = String(cols[3] || '').trim();
+    const normCode = normEmpCode(rawCode);
+    if (!normCode) return;
+
+    rawParsed.push({
+      year_month: ym,
+      year: ym.slice(0, 4),
+      code: rawCode,
+      norm_code: normCode,
+      name: String(cols[4] || '').trim(),
+      ytd_income: round2(cleanNum(cols[6])),
+      ytd_tax: round2(Math.abs(cleanNum(cols[7]))),
+      ytd_sso: round2(Math.abs(cleanNum(cols[8])))
+    });
+  });
+
+  if (!rawParsed.length) {
+    throw new Error('ไม่พบแถวข้อมูล YTD ที่ถูกต้องครับ (รูปแบบ: งวด,ปี,เดือน,รหัสพนักงาน,ชื่อ-นามสกุล,ชื่อเล่น,YTD Income,YTD Tax,YTD SSO)');
+  }
+
+  // จัดกลุ่มตาม (ปี + รหัสพนักงาน) แล้วเรียงตามเดือนเพื่อแปลง YTD -> ยอดรายเดือน
+  const groups = {};
+  rawParsed.forEach(r => {
+    const gk = r.year + '|' + r.norm_code;
+    if (!groups[gk]) groups[gk] = [];
+    groups[gk].push(r);
+  });
+
+  const monthlyRecords = [];
+  Object.keys(groups).forEach(gk => {
+    const list = groups[gk].sort((a, b) => a.year_month.localeCompare(b.year_month));
+    // ถ้ามีเดือนซ้ำในไฟล์ ให้เก็บแถวสุดท้ายของเดือนนั้น
+    const dedup = [];
+    list.forEach(item => {
+      if (dedup.length && dedup[dedup.length - 1].year_month === item.year_month) {
+        dedup[dedup.length - 1] = item;
+      } else {
+        dedup.push(item);
+      }
+    });
+    let prevInc = 0, prevTax = 0, prevSso = 0;
+    dedup.forEach(item => {
+      const mInc = round2(item.ytd_income - prevInc);
+      const mTax = round2(item.ytd_tax - prevTax);
+      const mSso = round2(item.ytd_sso - prevSso);
+      prevInc = item.ytd_income;
+      prevTax = item.ytd_tax;
+      prevSso = item.ytd_sso;
+      monthlyRecords.push({
+        year_month: item.year_month,
+        code: item.code,
+        norm_code: item.norm_code,
+        name: item.name,
+        income: mInc,
+        tax: mTax,
+        sso: mSso,
+        source: 'EXCEL_IMPORT',
+        updated_at: nowStr()
+      });
+    });
+  });
+
+  const existingRows = repoReadAll(SHEETS.YTD_LEDGER).rows;
+  const existMap = {};
+  existingRows.forEach(r => {
+    const key = String(r.year_month || '').trim() + '|' + normEmpCode(r.code);
+    existMap[key] = r;
+  });
+
+  let inserted = 0, updated = 0;
+  const toAppend = [];
+  monthlyRecords.forEach(rec => {
+    const key = rec.year_month + '|' + rec.norm_code;
+    const hit = existMap[key];
+    const rowObj = {
+      year_month: rec.year_month,
+      code: rec.code,
+      name: rec.name,
+      income: rec.income,
+      tax: rec.tax,
+      sso: rec.sso,
+      source: rec.source,
+      updated_at: rec.updated_at
+    };
+    if (hit) {
+      repoUpdateRow(SHEETS.YTD_LEDGER, hit._rowIndex, rowObj);
+      updated++;
+    } else {
+      toAppend.push(YTD_LEDGER_HEADERS.map(h => rowObj[h]));
+      existMap[key] = { _pending: true };
+      inserted++;
+    }
+  });
+
+  if (toAppend.length) {
+    const startRow = sh.getLastRow() + 1;
+    const needRows = startRow + toAppend.length - 1;
+    if (needRows > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), needRows - sh.getMaxRows());
+    sh.getRange(startRow, 2, toAppend.length, 1).setNumberFormat('@');
+    sh.getRange(startRow, 1, toAppend.length, YTD_LEDGER_HEADERS.length).setValues(toAppend);
+  }
+  SpreadsheetApp.flush();
+  repoClearCache();
+  repoAppendAuditLog(actor || 'admin', 'IMPORT_YTD_LEDGER', SHEETS.YTD_LEDGER, 'CSV',
+    null, { inserted: inserted, updated: updated }, 'นำเข้าประวัติยอดสะสมรายปี (YTD) จาก Excel/CSV');
+  return { ok: true, inserted: inserted, updated: updated, totalProcessed: monthlyRecords.length };
+}
+
+/**
+ * บันทึก/อัปเดตยอดรายเดือน (Net Pay / ภาษี / ประกันสังคม) ลง YTD_Ledger อัตโนมัติตอนซิงก์เงินเดือน
+ */
+function upsertYtdLedgerForMonth(yearMonth, actor) {
+  const ym = String(yearMonth || '').trim();
+  if (!/^\d{4}-\d{2}$/.test(ym)) return { ok: false };
+  const sh = ensureYtdLedgerSheet();
+  const data = getPayrollDashboardData(ym);
+  const emps = data.employees || [];
+  if (!emps.length) return { ok: false };
+
+  const existingRows = repoReadAll(SHEETS.YTD_LEDGER).rows;
+  const existMap = {};
+  existingRows.forEach(r => {
+    const key = String(r.year_month || '').trim() + '|' + normEmpCode(r.code);
+    existMap[key] = r;
+  });
+
+  const toAppend = [];
+  let saved = 0;
+  emps.forEach(e => {
+    const incAmt = Math.max(0, round2(Number(e.net_pay) || 0));
+    const taxAmt = round2(Math.abs(Number(e.tax) || 0));
+    const ssoAmt = round2(Math.abs(Number(e.sso) || 0));
+    if (incAmt <= 0 && taxAmt <= 0 && ssoAmt <= 0) return;
+
+    const rec = {
+      year_month: ym,
+      code: String(e.code || ''),
+      name: String(e.name || ''),
+      income: incAmt,
+      tax: taxAmt,
+      sso: ssoAmt,
+      source: 'AUTO_SYNC',
+      updated_at: nowStr()
+    };
+    const key = ym + '|' + normEmpCode(e.code);
+    const hit = existMap[key];
+    if (hit) {
+      repoUpdateRow(SHEETS.YTD_LEDGER, hit._rowIndex, rec);
+    } else {
+      toAppend.push(YTD_LEDGER_HEADERS.map(h => rec[h]));
+    }
+    saved++;
+  });
+
+  if (toAppend.length) {
+    const startRow = sh.getLastRow() + 1;
+    const needRows = startRow + toAppend.length - 1;
+    if (needRows > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), needRows - sh.getMaxRows());
+    sh.getRange(startRow, 2, toAppend.length, 1).setNumberFormat('@');
+    sh.getRange(startRow, 1, toAppend.length, YTD_LEDGER_HEADERS.length).setValues(toAppend);
+  }
+  SpreadsheetApp.flush();
+  repoClearCache();
+  return { ok: true, saved: saved };
+}
+
+/**
+ * ดึงข้อมูล YTD_Ledger ทั้งหมดสำหรับหน้า Dashboard ยอดสะสมรายปี (รายได้สุทธิ / ภาษี / ประกันสังคม)
+ */
+function getYtdDashboardData() {
+  ensureYtdLedgerSheet();
+  const ledgerRows = repoReadAll(SHEETS.YTD_LEDGER).rows;
+  const empRows = repoReadAll(SHEETS.EMPLOYEES).rows;
+  const empByCode = {};
+  empRows.forEach(e => {
+    const k = normEmpCode(e.code);
+    if (k) empByCode[k] = e;
+  });
+
+  const rows = [];
+  const yearSet = {};
+  const empMap = {};
+
+  ledgerRows.forEach(r => {
+    const ym = String(r.year_month || '').trim();
+    if (!/^\d{4}-\d{2}$/.test(ym)) return;
+    const yr = ym.slice(0, 4);
+    const rawCode = String(r.code || '').trim();
+    const normCode = normEmpCode(rawCode);
+    if (!normCode) return;
+
+    const empRec = empByCode[normCode] || null;
+    const isActive = !!(empRec && String(empRec.status || 'ACTIVE').trim().toUpperCase() === 'ACTIVE');
+    const dispName = empRec ? (String(empRec.name || '').trim() || String(r.name || '').trim()) : String(r.name || '').trim();
+    const dispNick = empRec ? String(empRec.nickname || '').trim() : '';
+    const dispCode = empRec ? (String(empRec.code || '').trim() || rawCode) : rawCode;
+    const incAmt = round2(Number(r.income) || 0);
+    const taxAmt = round2(Math.abs(Number(r.tax) || 0));
+    const ssoAmt = round2(Math.abs(Number(r.sso) || 0));
+
+    yearSet[yr] = true;
+    if (!empMap[normCode]) {
+      empMap[normCode] = {
+        norm_code: normCode,
+        code: dispCode,
+        name: dispName || normCode,
+        nickname: dispNick,
+        is_active: isActive
+      };
+    }
+
+    rows.push({
+      year_month: ym,
+      year: yr,
+      code: dispCode,
+      norm_code: normCode,
+      name: dispName || normCode,
+      nickname: dispNick,
+      is_active: isActive,
+      income: incAmt,
+      tax: taxAmt,
+      sso: ssoAmt,
       source: String(r.source || '').trim()
     });
   });
