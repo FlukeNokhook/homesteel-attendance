@@ -555,6 +555,8 @@ function getMonthOverview(yearMonth) {
 
   const empNickMap = {};
   repoGetEmployees().forEach(e => { empNickMap[String(e.employee_id)] = String(e.nickname || ''); });
+  const dailyByEmpDate = {};
+  dailyRows.forEach(r => { dailyByEmpDate[String(r.employee_id) + '|' + String(r.work_date)] = r; });
   const exceptions = [];
 
   // 1. เคสจาก Attendance_Daily (ข้ามแถวที่กด "ตรวจแล้ว" RESOLVED)
@@ -588,6 +590,7 @@ function getMonthOverview(yearMonth) {
 
   // 2. เคสแจ้งลืมสแกนนิ้วจากพนักงาน (Missed_Scan)
   missed.forEach(m => {
+    const dRow = dailyByEmpDate[String(m.employee_id) + '|' + String(m.work_date)];
     exceptions.push({
       kind: 'MISSED_SCAN',
       target_id: m.report_id,
@@ -595,26 +598,37 @@ function getMonthOverview(yearMonth) {
       employee_id: m.employee_id,
       name: m.name,
       nickname: empNickMap[String(m.employee_id)] || '',
-      first_in: '',
-      last_out: '',
+      first_in: (dRow && dRow.first_in) || '',
+      last_out: (dRow && dRow.last_out) || '',
       code: 'MISSED_SCAN_REPORT',
       detail: 'พนักงานแจ้งลืมสแกน (' + m.scan_type + (m.approx_time ? ' ประมาณ ' + m.approx_time : '') + '): ' + m.reason
     });
   });
 
-  // 3. เคสจากกฎการลา (ข้าม Flag ที่กดตรวจแล้ว REVIEWED แต่ยังแสดง PENDING_VACATION)
+  // 3. เคสจากกฎการลา (ข้ามใบลาที่ไม่อนุมัติ/ยกเลิกแล้ว และ Flag ที่กดตรวจแล้ว REVIEWED แต่ยังแสดง PENDING_VACATION)
   leaves.forEach(l => {
+    const stUp = String(l.status || '').toUpperCase();
+    if (stUp === 'REJECTED' || stUp === 'CANCELLED') return;
+    const dRow = dailyByEmpDate[String(l.employee_id) + '|' + String(l.start_date)];
+    const hasScan = !!(dRow && (dRow.first_in || dRow.last_out));
+    const isFullDay = String(l.duration_mode || 'FULL_DAY').toUpperCase() === 'FULL_DAY';
+    const isReviewed = String(l.flags || '').split(',').map(f => f.trim()).indexOf('REVIEWED') !== -1;
+
     const rawFlags = String(l.flags || '').split(',').map(f => f.trim()).filter(f => f && f !== 'REVIEWED');
-    if (String(l.status).toUpperCase() === 'PENDING') rawFlags.unshift('PENDING_VACATION');
+    if (stUp === 'PENDING') rawFlags.unshift('PENDING_VACATION');
+    if (isFullDay && hasScan && !isReviewed && rawFlags.indexOf('LEAVE_SCAN_CONFLICT') === -1) {
+      rawFlags.unshift('LEAVE_SCAN_CONFLICT');
+    }
     if (rawFlags.length) {
       const map = {
+        LEAVE_SCAN_CONFLICT: 'ยื่นลาเต็มวันแต่มีสแกนนิ้วทำงาน (ควรตรวจ/ยกเลิกใบลา)',
         PENDING_VACATION: 'ใบลาพักร้อนรออนุมัติ',
         WAITING_MEDICAL_CERT: 'รอใบรับรองแพทย์',
         SICK_LIMIT_EXCEEDED: 'ลาป่วยเกินโควตาปี',
-        PERSONAL_LIMIT_EXCEEDED: 'ลากิจเกินโควตาปี',
+        PERSONAL_LIMIT_EXCEEDED: 'ลากิจเกินโควตาปี (หักขาดงานอัตโนมัติ)',
         LATE_NOTICE: 'แจ้งลาช้ากว่ากำหนด',
         PERSONAL_UNDER_8H_UNPAID: 'ลากิจล่วงหน้าน้อยกว่า 8 ชม. (ถือเป็นขาดงาน ไม่นับ ชม. ทำงาน)',
-        CONSECUTIVE_LEAVE_3PLUS: 'ลาต่อเนื่องตั้งแต่ 3 วันขึ้นไป',
+        CONSECUTIVE_LEAVE_3PLUS: 'ฝ่าฝืนกฎลาหยุดต่อเนื่อง',
         SAME_DAY_MULTI_LEAVE: 'มีใบลาหลายรายการในวันเดียวกัน'
       };
       exceptions.push({
@@ -624,8 +638,8 @@ function getMonthOverview(yearMonth) {
         employee_id: l.employee_id,
         name: l.name,
         nickname: empNickMap[String(l.employee_id)] || '',
-        first_in: '',
-        last_out: '',
+        first_in: (dRow && dRow.first_in) || '',
+        last_out: (dRow && dRow.last_out) || '',
         code: rawFlags[0],
         detail: l.leave_type + ' • ' + rawFlags.map(f => map[f] || f).join(' • ')
       });
@@ -634,6 +648,7 @@ function getMonthOverview(yearMonth) {
 
   // 4. เคส OT รออนุมัติ
   ots.filter(o => String(o.status).toUpperCase() === 'PENDING').forEach(o => {
+    const dRow = dailyByEmpDate[String(o.employee_id) + '|' + String(o.ot_date)];
     exceptions.push({
       kind: 'OT',
       target_id: o.request_id,
@@ -641,8 +656,8 @@ function getMonthOverview(yearMonth) {
       employee_id: o.employee_id,
       name: o.name,
       nickname: empNickMap[String(o.employee_id)] || '',
-      first_in: '',
-      last_out: '',
+      first_in: (dRow && dRow.first_in) || '',
+      last_out: (dRow && dRow.last_out) || '',
       code: 'PENDING_OT',
       detail: 'คำขอโอที ' + o.requested_hours + ' ชม. รออนุมัติ (' + (o.job_reference || '-') + ')'
     });
