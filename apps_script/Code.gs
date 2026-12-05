@@ -167,6 +167,7 @@ function adminGetInitData(adminSecret, yearMonth) {
     pendingVacations: listPendingVacationLeaves(),
     unackLeaves: listUnacknowledgedLeaves(),
     pendingOTs: listPendingOTs(),
+    pendingMissedScans: listOpenMissedScans(),
     processedLeaves: listMonthProcessedLeaves(ym),
     processedOTs: listMonthProcessedOTs(ym),
     overview: getMonthOverview(ym)
@@ -181,6 +182,16 @@ function adminCancelLeave(adminSecret, requestId, reason) {
 function adminCancelOT(adminSecret, requestId, reason) {
   verifyAdminSecret(adminSecret);
   return withScriptLock(() => cancelOTRequest(requestId, 'ADMIN', reason, true));
+}
+
+function adminApproveMissedScan(adminSecret, reportId, timeIn, timeOut, isOffsite) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => approveMissedScanRequest(reportId, 'ADMIN', timeIn, timeOut, isOffsite));
+}
+
+function adminRejectMissedScan(adminSecret, reportId, reason) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => rejectMissedScanRequest(reportId, 'ADMIN', reason));
 }
 
 function adminSendAbsentReminders(adminSecret, yearMonth, targetItems) {

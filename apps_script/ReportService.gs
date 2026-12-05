@@ -44,7 +44,9 @@ function submitMissedScan(emp, payload) {
   const workDate = String(payload.work_date || '').trim();
   const scanType = String(payload.scan_type || 'IN').toUpperCase();
   const approxTime = String(payload.approx_time || '').trim();
-  const reason = String(payload.reason || '').trim();
+  const approxTimeOut = String(payload.approx_time_out || '').trim();
+  const isOffsite = !!payload.is_offsite;
+  let reason = String(payload.reason || '').trim();
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate)) throw new Error('กรุณาระบุวันที่ให้ถูกต้องครับ');
   if (['IN', 'OUT', 'BOTH'].indexOf(scanType) === -1) throw new Error('กรุณาเลือกประเภทการลืมสแกนครับ');
@@ -52,13 +54,23 @@ function submitMissedScan(emp, payload) {
 
   repoAssertPeriodEditable(workDate);
 
+  let storedTime = approxTime;
+  if (scanType === 'BOTH') {
+    storedTime = (approxTime || '08:00') + '-' + (approxTimeOut || '17:00');
+  } else if (!storedTime) {
+    storedTime = scanType === 'OUT' ? '17:00' : '08:00';
+  }
+  if (isOffsite && reason.indexOf('[นอกสถานที่]') === -1) {
+    reason = '[นอกสถานที่] ' + reason;
+  }
+
   const rec = {
     report_id: generateId('MS'),
     employee_id: emp.employee_id,
     name: emp.name,
     work_date: workDate,
     scan_type: scanType,
-    approx_time: approxTime,
+    approx_time: storedTime,
     reason: reason,
     status: 'OPEN',
     resolved_by: '',
@@ -70,6 +82,127 @@ function submitMissedScan(emp, payload) {
   repoAppendAuditLog(emp.employee_id, 'REPORT_MISSED_SCAN', SHEETS.MISSED_SCAN, rec.report_id, null, rec, 'พนักงานแจ้งลืมสแกนนิ้วผ่าน LINE');
   notifyApproverMissedScan(rec);
   return rec;
+}
+
+function listOpenMissedScans() {
+  const missed = repoReadAll(SHEETS.MISSED_SCAN).rows.filter(m => String(m.status || '').toUpperCase() === 'OPEN');
+  if (!missed.length) return [];
+  const empById = {};
+  repoGetEmployees().forEach(e => { empById[String(e.employee_id)] = e; });
+  const dailyMap = {};
+  repoReadAll(SHEETS.ATTENDANCE_DAILY).rows.forEach(r => {
+    dailyMap[String(r.employee_id) + '|' + String(r.work_date)] = r;
+  });
+
+  return missed
+    .map(m => {
+      const emp = empById[String(m.employee_id)] || {};
+      const day = dailyMap[String(m.employee_id) + '|' + String(m.work_date)] || {};
+      const reasonStr = String(m.reason || '');
+      const isOffsite = reasonStr.indexOf('[นอกสถานที่]') !== -1 || reasonStr.indexOf('นอกสถานที่') !== -1 || reasonStr.indexOf('ต่างจังหวัด') !== -1;
+      const cleanReason = reasonStr.replace(/\[นอกสถานที่\]\s*/g, '').trim();
+      const rawApprox = String(m.approx_time || '').trim();
+      let reqIn = '', reqOut = '';
+      if (String(m.scan_type).toUpperCase() === 'BOTH') {
+        const parts = rawApprox.split('-');
+        reqIn = (parts[0] || '08:00').trim();
+        reqOut = (parts[1] || '17:00').trim();
+      } else if (String(m.scan_type).toUpperCase() === 'OUT') {
+        reqIn = String(day.first_in || '');
+        reqOut = rawApprox || '17:00';
+      } else {
+        reqIn = rawApprox || '08:00';
+        reqOut = String(day.last_out || '');
+      }
+      return {
+        report_id: m.report_id,
+        employee_id: m.employee_id,
+        code: emp.code || m.employee_id,
+        name: emp.name || m.name,
+        nickname: emp.nickname || '',
+        work_date: m.work_date,
+        scan_type: String(m.scan_type || 'IN').toUpperCase(),
+        approx_time: rawApprox,
+        reason: cleanReason,
+        is_offsite: isOffsite,
+        current_in: String(day.first_in || ''),
+        current_out: String(day.last_out || ''),
+        proposed_in: reqIn,
+        proposed_out: reqOut,
+        submitted_at: m.submitted_at || ''
+      };
+    })
+    .sort((a, b) => String(b.work_date).localeCompare(String(a.work_date)));
+}
+
+function approveMissedScanRequest(reportId, actor, overrideIn, overrideOut, isOffsiteFlag) {
+  const { rows } = repoReadAll(SHEETS.MISSED_SCAN);
+  const target = rows.find(r => String(r.report_id) === String(reportId));
+  if (!target) throw new Error('ไม่พบรายการแจ้งลืมสแกนที่ระบุครับ');
+  if (String(target.status || '').toUpperCase() !== 'OPEN') {
+    throw new Error('รายการนี้ถูกดำเนินการไปแล้วครับ');
+  }
+
+  const day = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows.find(r =>
+    String(r.employee_id) === String(target.employee_id) && String(r.work_date) === String(target.work_date));
+
+  const scanType = String(target.scan_type || 'IN').toUpperCase();
+  const rawApprox = String(target.approx_time || '').trim();
+  let newIn = String(overrideIn || '').trim();
+  let newOut = String(overrideOut || '').trim();
+  if (!newIn && !newOut) {
+    if (scanType === 'BOTH') {
+      const parts = rawApprox.split('-');
+      newIn = (parts[0] || '08:00').trim();
+      newOut = (parts[1] || '17:00').trim();
+    } else if (scanType === 'OUT') {
+      newIn = day ? String(day.first_in || '') : '';
+      newOut = rawApprox || '17:00';
+    } else {
+      newIn = rawApprox || '08:00';
+      newOut = day ? String(day.last_out || '') : '';
+    }
+  }
+
+  const reasonStr = String(target.reason || '');
+  const isOffsite = isOffsiteFlag !== undefined && isOffsiteFlag !== null
+    ? !!isOffsiteFlag
+    : (reasonStr.indexOf('[นอกสถานที่]') !== -1 || reasonStr.indexOf('นอกสถานที่') !== -1 || reasonStr.indexOf('ต่างจังหวัด') !== -1);
+  const cleanReason = reasonStr.replace(/\[นอกสถานที่\]\s*/g, '').trim();
+  const adminNote = (isOffsite ? '[นอกสถานที่] ' : '') + 'ลืมสแกน: ' + (cleanReason || (scanType === 'OUT' ? 'ลืมสแกนออก' : 'ลืมสแกนเข้า'));
+
+  // แก้เวลาใน Attendance_Daily อัตโนมัติ (ซึ่งจะคำนวณชั่วโมงใหม่ + ปิดสถานะ Missed_Scan เป็น RESOLVED + บันทึก Audit Log ครบ)
+  adminCorrectDaily(target.work_date, target.employee_id, newIn, newOut, adminNote, 'อนุมัติแจ้งลืมสแกน (' + reportId + ')', actor || 'ADMIN');
+
+  try {
+    const scanLabel = scanType === 'IN' ? 'แจ้งลืมสแกนเข้า' : scanType === 'OUT' ? 'แจ้งลืมสแกนออก' : 'แจ้งลืมสแกนเข้า-ออก';
+    notifyEmployeeDecision(target.employee_id, scanLabel + ' (' + (newIn || '-') + '–' + (newOut || '-') + ')', formatThaiFullDate(target.work_date), true, '');
+  } catch (_) {}
+
+  return { ok: true, report_id: reportId, first_in: newIn, last_out: newOut };
+}
+
+function rejectMissedScanRequest(reportId, actor, rejectReason) {
+  const { rows } = repoReadAll(SHEETS.MISSED_SCAN);
+  const target = rows.find(r => String(r.report_id) === String(reportId));
+  if (!target) throw new Error('ไม่พบรายการแจ้งลืมสแกนที่ระบุครับ');
+  if (String(target.status || '').toUpperCase() !== 'OPEN') {
+    throw new Error('รายการนี้ถูกดำเนินการไปแล้วครับ');
+  }
+
+  repoUpdateRow(SHEETS.MISSED_SCAN, target._rowIndex, {
+    status: 'REJECTED',
+    resolved_by: actor || 'ADMIN',
+    resolved_at: nowStr()
+  });
+  repoAppendAuditLog(actor || 'ADMIN', 'REJECT_MISSED_SCAN', SHEETS.MISSED_SCAN, reportId,
+    { status: target.status }, { status: 'REJECTED', reject_reason: rejectReason || '' }, 'ไม่อนุมัติคำขอแจ้งลืมสแกน');
+
+  try {
+    notifyEmployeeDecision(target.employee_id, 'แจ้งลืมสแกนนิ้ว', formatThaiFullDate(target.work_date), false, rejectReason || '');
+  } catch (_) {}
+
+  return { ok: true, report_id: reportId };
 }
 
 function listMyAttendance(employeeId, yearMonth) {

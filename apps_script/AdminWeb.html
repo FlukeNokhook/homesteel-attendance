@@ -531,6 +531,16 @@
           <div id="pendingOts" class="req-list"></div>
         </div>
         <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">🔔 แจ้งลืมสแกนนิ้วรออนุมัติ</h3>
+              <div class="card-sub">กด <b>✅ อนุมัติ & แก้เวลาให้เลย</b> เพื่อให้ระบบอัปเดตเวลาเข้า–ออกและคำนวณชั่วโมงวันนั้นใหม่ให้อัตโนมัติ</div>
+            </div>
+            <span id="pendMissedCount" class="pill pill-amber">0 รายการ</span>
+          </div>
+          <div id="pendingMissedScans" class="req-list"></div>
+        </div>
+        <div class="card">
           <div class="card-head"><h3 class="card-title">📋 ลากิจ / ลาป่วย (แจ้งเพื่อทราบ)</h3><span id="unackCount" class="pill pill-blue">0 รายการ</span></div>
           <div id="unackLeaves" class="req-list"></div>
         </div>
@@ -1249,7 +1259,7 @@
         renderEmpSelect();
         updatePageHeader();
         renderOverview(res.overview);
-        renderPending(res.pendingVacations, res.pendingOTs, res.unackLeaves, res.processedLeaves, res.processedOTs);
+        renderPending(res.pendingVacations, res.pendingOTs, res.unackLeaves, res.processedLeaves, res.processedOTs, res.pendingMissedScans);
         updateChecklist(res);
         if (STATE.currentTab === 'matrix') loadMatrix();
         if (STATE.currentTab === 'person') loadPerson();
@@ -2186,14 +2196,76 @@
       };
     }
 
-    function renderPending(vacs, ots, unacks, processedLeaves, processedOTs) {
-      const total = vacs.length + ots.length + unacks.length;
+    function missedScanCard(m) {
+      const fullName = `${m.name || ''}${m.nickname && m.nickname !== m.name ? ` (${m.nickname})` : ''}`;
+      const typeLabel = m.scan_type === 'IN' ? 'ลืมสแกนเข้างาน' : m.scan_type === 'OUT' ? 'ลืมสแกนออกงาน' : 'ลืมสแกนทั้งเข้าและออก';
+      const feePill = m.is_offsite
+        ? '<span class="pill pill-blue">🚗 นอกสถานที่ (ไม่หัก 10 บ.)</span>'
+        : '<span class="pill pill-amber">⚠️ ลืมสแกน (หัก 10 บ.)</span>';
+      const curDisp = (m.current_in || m.current_out) ? `${m.current_in || '-'} – ${m.current_out || '-'}` : 'ยังไม่มีสแกน';
+      const propDisp = `${m.proposed_in || '-'} – ${m.proposed_out || '-'}`;
+      const noteForModal = (m.is_offsite ? '[นอกสถานที่] ' : '') + (m.reason || (m.scan_type === 'OUT' ? 'ลืมสแกนออก' : 'ลืมสแกนเข้า'));
+      return `<div class="req">
+        <div class="req-ico" style="background:var(--amber-soft)">🔔</div>
+        <div>
+          <div class="req-title">${esc(fullName)} • ${esc(typeLabel)} ${feePill}</div>
+          <div class="req-meta">
+            <span>📅 ${esc(thaiFullDate(m.work_date))}</span>
+            <span>🖐️ สแกนจริง: <b class="mono">${esc(curDisp)}</b></span>
+            <span>➡️ ปรับเป็น: <b class="mono" style="color:var(--brand);">${esc(propDisp)}</b></span>
+          </div>
+          <div class="req-meta"><span>💬 เหตุผล: <b>${esc(m.reason || '-')}</b></span></div>
+        </div>
+        <div class="req-actions">
+          <button class="btn btn-success btn-sm" onclick="approveMissedScan('${esc(m.report_id)}','${esc(m.proposed_in)}','${esc(m.proposed_out)}',${m.is_offsite ? 'true' : 'false'})">✅ อนุมัติ & แก้เวลาให้เลย</button>
+          <button class="btn btn-soft-blue btn-sm" onclick="openCorrectModal('${esc(m.work_date)}','${esc(m.employee_id)}','${esc(m.name)}','${esc(m.proposed_in)}','${esc(m.proposed_out)}','${esc(noteForModal)}')">✏️ ปรับเวลาก่อนอนุมัติ</button>
+          <button class="btn btn-soft-red btn-sm" onclick="rejectMissedScan('${esc(m.report_id)}')">✕ ไม่อนุมัติ</button>
+        </div>
+      </div>`;
+    }
+
+    async function approveMissedScan(reportId, propIn, propOut, isOffsite) {
+      const ok = await modal({
+        title: '✅ อนุมัติแจ้งลืมสแกน & แก้เวลาอัตโนมัติ',
+        body: `ระบบจะปรับเวลาเข้า–ออกเป็น ${propIn || '-'} – ${propOut || '-'} คำนวณชั่วโมงทำงานวันนั้นใหม่ทันที (${isOffsite ? 'ไม่หักค่าปรับ 10 บ.' : 'หักค่าปรับลืมสแกน 10 บ.'}) และส่ง LINE แจ้งพนักงานครับ`,
+        confirmText: '✅ อนุมัติเลย'
+      });
+      if (!ok) return;
+      try {
+        await call('adminApproveMissedScan', reportId, propIn, propOut, isOffsite);
+        toast('อนุมัติแจ้งลืมสแกนและปรับเวลาเรียบร้อยแล้ว', 'success');
+        loadInit();
+      } catch (err) { toast(err.message, 'error'); }
+    }
+
+    async function rejectMissedScan(reportId) {
+      const reason = await modal({
+        title: '✕ ไม่อนุมัติคำขอแจ้งลืมสแกน',
+        body: 'ระบุเหตุผลที่ไม่อนุมัติ (จะส่งแจ้งพนักงานทาง LINE):',
+        confirmText: 'ยืนยันไม่อนุมัติ',
+        confirmClass: 'btn-danger',
+        input: true,
+        inputPlaceholder: 'เช่น ไม่พบหลักฐานการมาทำงานในวันดังกล่าว...'
+      });
+      if (reason === null) return;
+      try {
+        await call('adminRejectMissedScan', reportId, reason.trim());
+        toast('บันทึกไม่อนุมัติเรียบร้อยแล้ว', 'info');
+        loadInit();
+      } catch (err) { toast(err.message, 'error'); }
+    }
+
+    function renderPending(vacs, ots, unacks, processedLeaves, processedOTs, missedScans) {
+      const msList = missedScans || [];
+      const total = vacs.length + ots.length + unacks.length + msList.length;
       document.querySelectorAll('[data-pending-count]').forEach(el => { el.textContent = total; el.classList.toggle('hidden', total === 0); });
       $('pendVacCount').textContent = `${vacs.length} รายการ`;
       $('pendOtCount').textContent = `${ots.length} รายการ`;
+      if ($('pendMissedCount')) $('pendMissedCount').textContent = `${msList.length} รายการ`;
       $('unackCount').textContent = `${unacks.length} รายการ`;
       $('pendingVacations').innerHTML = vacs.length ? vacs.map(l => leaveCard(l, 'DECIDE')).join('') : emptyState('✨', 'ไม่มีใบลาพักร้อนค้างอนุมัติ');
       $('pendingOts').innerHTML = ots.length ? ots.map(o => otCard(o, true)).join('') : emptyState('✨', 'ไม่มีคำขอโอทีค้างอนุมัติ');
+      if ($('pendingMissedScans')) $('pendingMissedScans').innerHTML = msList.length ? msList.map(m => missedScanCard(m)).join('') : emptyState('✨', 'ไม่มีคำขอแจ้งลืมสแกนค้างอนุมัติ');
       $('unackLeaves').innerHTML = unacks.length ? unacks.map(l => leaveCard(l, 'ACK')).join('') : emptyState('✨', 'ไม่มีใบลาค้างรับทราบ');
 
       const pList = [
@@ -2230,7 +2302,7 @@
     // สรุปความพร้อมก่อนปิดงวด (ใช้ทั้งหน้าภาพรวมและตอนกดปิดงวด)
     function getCloseReadiness(res) {
       const ov = res.overview || {};
-      const pendTotal = (res.pendingVacations || []).length + (res.pendingOTs || []).length + (res.unackLeaves || []).length;
+      const pendTotal = (res.pendingVacations || []).length + (res.pendingOTs || []).length + (res.unackLeaves || []).length + (res.pendingMissedScans || []).length;
       const excs = (ov.exceptions || []).filter(r => r.code !== 'PENDING_VACATION' && r.code !== 'PENDING_OT');
       return { computed: !!ov.computed, pendTotal, excCount: excs.length, locked: STATE.locked };
     }

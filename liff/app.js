@@ -629,30 +629,72 @@ async function submitOT(e) {
 }
 
 /* ================= Missed Scan & My Attendance ================= */
+function onMsTypeChange() {
+  const t = radioVal('msType');
+  const lbl = $('msTimeLabel');
+  const tIn = $('msTime');
+  const outWrap = $('msTimeOutWrap');
+  if (t === 'OUT') {
+    if (lbl) lbl.textContent = 'เวลาออกจริง';
+    if (tIn) tIn.value = '17:00';
+    if (outWrap) outWrap.classList.add('hidden');
+  } else if (t === 'IN') {
+    if (lbl) lbl.textContent = 'เวลาเข้าจริง';
+    if (tIn) tIn.value = '08:00';
+    if (outWrap) outWrap.classList.add('hidden');
+  } else {
+    if (lbl) lbl.textContent = 'เวลาเข้าจริง';
+    if (tIn) tIn.value = '08:00';
+    if ($('msTimeOut')) $('msTimeOut').value = '17:00';
+    if (outWrap) outWrap.classList.remove('hidden');
+  }
+}
+
 async function submitMissedScan(e) {
   e.preventDefault();
   const btn = $('btnSubmitMs');
   btn.disabled = true;
   setLoading(true, 'กำลังแจ้งลืมสแกนนิ้ว...');
   try {
+    const scanType = radioVal('msType');
     const res = await callApi('liff_report_missed_scan', {
       work_date: $('msDate').value,
-      scan_type: radioVal('msType'),
+      scan_type: scanType,
       approx_time: $('msTime').value,
+      approx_time_out: scanType === 'BOTH' && $('msTimeOut') ? $('msTimeOut').value : '',
+      is_offsite: $('msOffsite') ? $('msOffsite').checked : false,
       reason: $('msReason').value.trim()
     });
     setLoading(false);
     $('msReason').value = '';
+    if ($('msOffsite')) $('msOffsite').checked = false;
     toast(res.message);
     loadData();
   } catch (err) {
     setLoading(false);
     toast(err.message, true);
   }
-  finally { btn.disabled = false; btn.textContent = 'แจ้งลืมสแกนนิ้ว'; }
+  finally { btn.disabled = false; btn.textContent = 'ส่งแจ้งลืมสแกนนิ้ว'; }
 }
 
 function renderAttendance() {
+  const missed = (DATA.attendance && DATA.attendance.missedScans) || [];
+  if ($('myMissedList')) {
+    const ST_MS = { OPEN: ['รอตรวจสอบ', 'PENDING'], RESOLVED: ['อนุมัติแล้ว', 'APPROVED'], REJECTED: ['ไม่อนุมัติ', 'REJECTED'] };
+    const TYPE_MS = { IN: 'ลืมสแกนเข้า', OUT: 'ลืมสแกนออก', BOTH: 'ลืมสแกนเข้า-ออก' };
+    $('myMissedList').innerHTML = missed.length ? missed.slice(0, 10).map(m => {
+      const [stTxt, stCls] = ST_MS[String(m.status || 'OPEN').toUpperCase()] || [m.status, 'PENDING'];
+      const tTxt = TYPE_MS[String(m.scan_type || 'IN').toUpperCase()] || m.scan_type;
+      return `<div class="item">
+        <div class="item-ico" style="background:var(--amber-soft)">🔔</div>
+        <div class="item-body">
+          <div class="item-top"><div class="item-title">${esc(thaiDate(m.work_date))} • ${esc(tTxt)}</div><span class="pill pill-${stCls}">${esc(stTxt)}</span></div>
+          <div class="item-meta">${m.approx_time ? `เวลา: <b>${esc(m.approx_time)}</b> • ` : ''}${esc(m.reason || '-')}</div>
+        </div>
+      </div>`;
+    }).join('') : '<div class="empty"><i>🔔</i>ยังไม่มีรายการแจ้งลืมสแกน</div>';
+  }
+
   const daily = (DATA.attendance && DATA.attendance.daily) || [];
   $('myAttendanceList').innerHTML = daily.length ? daily.slice(0, 20).map(r => `
     <div class="item">
