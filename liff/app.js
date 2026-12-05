@@ -761,7 +761,17 @@ function renderHistory() {
       const scanLine = (r.first_in || r.last_out)
         ? `เข้า <b>${esc(r.first_in || '-')}</b> • ออก <b>${esc(r.last_out || (dispStatus === 'WORKING' ? 'ยังไม่ถึงเวลาออก' : '-'))}</b>${Number(r.late_min) > 0 ? ` • <span style="color:#b91c1c;">สาย ${r.late_min} น.</span>` : ''}${Number(r.absent_min) > 0 ? ` • <span style="color:#b91c1c;">ขาด ${(r.absent_min / 60).toFixed(1).replace('.0', '')} ชม.</span>` : ''}`
         : (dispStatus === 'OFF' ? 'วันหยุด' : (dispStatus === 'LEAVE' ? 'ลางานเต็มวัน (ได้รับสิทธิ์)' : (dispStatus === 'PENDING_SCAN' ? 'รอสแกนเข้างาน' : 'ไม่พบข้อมูลสแกนนิ้ว')));
-      const lvLines = dayLeaves.map(l => `<br>📝 ${esc(l.leave_type)} (${esc(leaveDur(l))}) • ${esc(STATUS_TH[l.status] || l.status)}`).join('');
+      const lvLines = dayLeaves.map(l => {
+        const fl = String(l.flags || '');
+        const lst = String(l.status || '').toUpperCase();
+        let warn = '';
+        if (lst !== 'CANCELLED' && lst !== 'REJECTED') {
+          if (l.leave_type === 'ลากิจ' && fl.indexOf('PERSONAL_UNDER_8H_UNPAID') !== -1) warn = ' • <span style="color:#b91c1c; font-weight:600;">แจ้ง &lt; 8 ชม. (ไม่ได้สิทธิ์ลา)</span>';
+          else if (l.leave_type === 'ลากิจ' && fl.indexOf('PERSONAL_LIMIT_EXCEEDED') !== -1) warn = ' • <span style="color:#b91c1c; font-weight:600;">เกินโควตา 3 วัน/ปี (ไม่ได้สิทธิ์ลา)</span>';
+          else if (lst === 'ACKNOWLEDGED_UNPAID') warn = ' • <span style="color:#b91c1c; font-weight:600;">ไม่ได้สิทธิ์ลา</span>';
+        }
+        return `<br>📝 ${esc(l.leave_type)} (${esc(leaveDur(l))}) • ${esc(STATUS_TH[l.status] || l.status)}${warn}`;
+      }).join('');
       const otLines = dayOts.map(o => `<br>⏰ OT ${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)} • ${esc(STATUS_TH[o.status] || o.status)}${Number(r.ot_paid_hours) > 0 ? ` (ได้จริง ${r.ot_paid_hours} ชม.)` : ''}`).join('');
       return `<div class="item"><div class="item-ico" style="background:var(--brand-soft)">🕒</div><div class="item-body">
         <div class="item-top"><div class="item-title">${esc(thaiDate(wd))}</div><span class="pill pill-${stCls}">${esc(stLabel)}</span></div>
@@ -801,13 +811,28 @@ function renderHistory() {
         ? `<div style="margin-top:6px; font-size:12px; color:#991b1b; font-weight:600;">❌ เลยกำหนดส่งใบรับรองแพทย์ (วันที่ 28) แล้ว — ไม่นับชั่วโมงทำงาน</div>`
         : `<div class="item-actions"><button class="btn btn-primary btn-sm" onclick="triggerUploadLaterCert('${esc(x.request_id)}')">📎 แนบใบรับรองแพทย์ (ภายใน ${esc(thaiDate(deadline))})</button></div>`;
     }
+    const fl = String(x.flags || '');
+    let unpaidReason = '';
+    if (!isInactive) {
+      if (x.leave_type === 'ลากิจ' && fl.indexOf('PERSONAL_UNDER_8H_UNPAID') !== -1) {
+        unpaidReason = 'แจ้งล่วงหน้า < 8 ชม. (ไม่ได้สิทธิ์ลา • นับเป็นขาดงาน)';
+      } else if (x.leave_type === 'ลากิจ' && fl.indexOf('PERSONAL_LIMIT_EXCEEDED') !== -1) {
+        unpaidReason = 'เกินโควตาลากิจ 3 วัน/ปี (ไม่ได้สิทธิ์ลา • นับเป็นขาดงาน)';
+      } else if (st === 'ACKNOWLEDGED_UNPAID') {
+        unpaidReason = 'ไม่ได้สิทธิ์ลา (นับเป็นขาดงาน)';
+      }
+    }
+    const pillCls = unpaidReason ? 'REJECTED' : statusClass(x.status);
+    const pillTxt = unpaidReason ? 'รับทราบ (ไม่ได้สิทธิ์ลา)' : (STATUS_TH[x.status] || x.status);
+    const unpaidLine = unpaidReason ? `<br><span style="color:#b91c1c; font-weight:600;">⚠️ ${esc(unpaidReason)}</span>` : '';
+
     const canSelfCancelLeave = !isInactive && (st === 'PENDING' || String(x.start_date) > todayIso());
     const cancelLeaveBtn = canSelfCancelLeave
       ? `<div class="item-actions"><button class="btn btn-soft-red btn-sm" onclick="cancelMyRequest('leave','${esc(x.request_id)}','${esc(x.leave_type)} วันที่ ${esc(dText)}')">↩️ ยกเลิกใบลา</button></div>`
       : '';
     return `<div class="item"><div class="item-ico" style="background:var(--brand-soft)">📝</div><div class="item-body">
-      <div class="item-top"><div class="item-title">${esc(x.leave_type)} ${esc(leaveDur(x))}</div><span class="pill pill-${statusClass(x.status)}">${esc(STATUS_TH[x.status] || x.status)}</span></div>
-      <div class="item-meta">📅 ${esc(dText)}<br>💬 ${esc(x.reason || '-')}${x.attachment_file_id ? '<br>📎 แนบเอกสารแล้ว' : ''}${x.reject_reason ? `<br>❗ ${esc(x.reject_reason)}` : ''}</div>
+      <div class="item-top"><div class="item-title">${esc(x.leave_type)} ${esc(leaveDur(x))}</div><span class="pill pill-${pillCls}">${esc(pillTxt)}</span></div>
+      <div class="item-meta">📅 ${esc(dText)}<br>💬 ${esc(x.reason || '-')}${x.attachment_file_id ? '<br>📎 แนบเอกสารแล้ว' : ''}${unpaidLine}${x.reject_reason ? `<br>❗ ${esc(x.reject_reason)}` : ''}</div>
       ${needCertBtn}${cancelLeaveBtn}
     </div></div>`;
   }).join('');
