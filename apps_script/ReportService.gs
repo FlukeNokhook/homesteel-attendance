@@ -190,6 +190,56 @@ function isEffectiveLeave(l) {
   return true;
 }
 
+/**
+ * ใบลาที่ไม่ได้สิทธิ์ (ลากิจ < 8 ชม., ลากิจเกินโควตา, ลาป่วยเลยกำหนดใบรับรองแพทย์, ACKNOWLEDGED_UNPAID)
+ * -> นับชั่วโมงช่วงที่ลาเป็น "ขาดงาน" (absent_min) แทน "มาสาย"
+ */
+function isUnpaidLeave(l) {
+  const st = String(l.status || '').toUpperCase();
+  const flags = String(l.flags || '');
+  if (st === 'REJECTED' || st === 'CANCELLED') return false;
+  if (st === 'ACKNOWLEDGED_UNPAID') return true;
+  if (l.leave_type === 'ลากิจ' && (flags.indexOf('PERSONAL_UNDER_8H_UNPAID') !== -1 || flags.indexOf('PERSONAL_LIMIT_EXCEEDED') !== -1)) return true;
+  if (st === 'WAITING_MEDICAL_CERT' && todayStr() > getMedCertDeadline(l.start_date)) return true;
+  return false;
+}
+
+/**
+ * แยกเวลาสแกน 4 รอบ/วัน (เข้าเช้า / ออกเที่ยง / เข้าบ่าย / ออกเย็น) โดยพักเที่ยงคือ 12:00-13:00
+ * หมายเหตุ: เตือนลืมสแกนรอบเที่ยงเฉพาะวันที่ทำงานเต็มวัน (เข้าก่อน 12:00 และออกหลัง 13:00) และไม่หัก 10 บ.
+ */
+function extractFourScans(rawScans, firstIn, lastOut, offDay, skipScan) {
+  const scans = (rawScans || []).slice().sort()
+    .filter((t, i, arr) => i === 0 || parseHmToMinutes(t) - parseHmToMinutes(arr[i - 1]) > 2);
+  const inMin = firstIn ? parseHmToMinutes(firstIn) : null;
+  const outMin = lastOut ? parseHmToMinutes(lastOut) : null;
+  const workedAcrossLunch = !offDay && !skipScan && inMin !== null && outMin !== null && inMin < 12 * 60 && outMin > 13 * 60;
+
+  let lunchOut = '';
+  let lunchIn = '';
+  if (scans.length >= 3) {
+    const mid = scans.slice(1, -1).filter(t => {
+      const m = parseHmToMinutes(t);
+      return m >= 11 * 60 + 30 && m <= 13 * 60 + 30;
+    });
+    if (mid.length >= 2) {
+      lunchOut = mid[0];
+      lunchIn = mid[mid.length - 1];
+    } else if (mid.length === 1) {
+      const m = parseHmToMinutes(mid[0]);
+      if (m <= 12 * 60 + 30) lunchOut = mid[0];
+      else lunchIn = mid[0];
+    }
+  }
+  return {
+    lunch_out: lunchOut,
+    lunch_in: lunchIn,
+    worked_across_lunch: workedAcrossLunch,
+    missing_lunch_out: workedAcrossLunch && !lunchOut,
+    missing_lunch_in: workedAcrossLunch && !lunchIn
+  };
+}
+
 function isTodayBeforeCutoff(dateStr) {
   if (String(dateStr || '').trim() !== todayStr()) return false;
   const nowHm = Utilities.formatDate(new Date(), TIMEZONE, 'HH:mm');
@@ -200,7 +250,7 @@ function isSkipScanEmp(emp) {
   return !!(emp && String(emp.skip_scan || '').trim().toUpperCase() === 'TRUE');
 }
 
-function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeaves, dayOTs, offDay, isFuture, settings, existingNote, existingManualStatus) {
+function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeaves, dayOTs, offDay, isFuture, settings, existingNote, existingManualStatus, unpaidDayLeaves) {
   const shiftStart = parseHmToMinutes(settings.WORK_START_TIME || '08:00');
   const shiftEnd = parseHmToMinutes(settings.WORK_END_TIME || '17:00');
   const lunchMin = Number(settings.LUNCH_MINUTES || 60);
@@ -218,11 +268,20 @@ function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeav
       else nonTrainingLeaveHours += h;
     });
   }
+  let unpaidLeaveHours = 0;
+  if (!offDay && unpaidDayLeaves && unpaidDayLeaves.length) {
+    unpaidDayLeaves.forEach(l => {
+      const h = String(l.duration_mode) === 'FULL_DAY' ? workHoursDay : Number(l.hours || 0);
+      unpaidLeaveHours += h;
+    });
+  }
   trainingHours = Math.min(workHoursDay, trainingHours);
   nonTrainingLeaveHours = Math.min(workHoursDay, nonTrainingLeaveHours);
+  unpaidLeaveHours = Math.min(workHoursDay, unpaidLeaveHours);
   const totalEffectiveLeaveHours = Math.min(workHoursDay, trainingHours + nonTrainingLeaveHours);
   const trainingMin = Math.round(trainingHours * 60);
   const totalEffectiveLeaveMin = Math.round(totalEffectiveLeaveHours * 60);
+  const unpaidLeaveMin = Math.round(unpaidLeaveHours * 60);
   // ลาอบรม: นับรวมในชั่วโมงทำงานปกติ + นับในค่าคอม + ไม่ตัดเบี้ยขยัน (จึงไม่ใส่ซ้ำใน leave_hours)
   const leaveHours = nonTrainingLeaveHours;
   const leaveType = dayLeaves.map(l => l.leave_type).join(', ');
@@ -271,13 +330,25 @@ function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeav
 
       const rs = Math.max(inMin, shiftStart);
       const re = Math.min(outMin, shiftEnd);
-      const scanWorkMin = Math.max(0, re - rs - (rs < 12 * 60 && re > 13 * 60 ? lunchMin : 0));
+      const workLunchOverlap = Math.max(0, Math.min(re, 13 * 60) - Math.max(rs, 12 * 60));
+      const scanWorkMin = Math.max(0, (re - rs) - workLunchOverlap);
       workMin = Math.min(workHoursMin, scanWorkMin + trainingMin);
-      if (workMin < shortWorkMin && totalEffectiveLeaveMin === 0) {
+
+      // ใบลาที่ไม่ได้สิทธิ์ (เช่น ลากิจ < 8 ชม.) -> แปลงชั่วโมงที่ไม่ได้สิทธิ์เป็นขาดงาน (absentMin) และหักออกจากสาย/กลับก่อน
+      if (unpaidLeaveMin > 0) {
+        let uRem = unpaidLeaveMin;
+        const cutLateU = Math.min(lateMin, uRem); lateMin -= cutLateU; uRem -= cutLateU;
+        const cutEarlyU = Math.min(earlyMin, uRem); earlyMin -= cutEarlyU;
+        const maxPossibleAbs = Math.max(0, workHoursMin - workMin - totalEffectiveLeaveMin);
+        absentMin = Math.min(maxPossibleAbs, unpaidLeaveMin);
+      }
+
+      if (workMin < shortWorkMin && totalEffectiveLeaveMin === 0 && unpaidLeaveMin === 0) {
         flags.push('SHORT_WORK');
       }
     } else {
-      workMin = Math.max(0, outMin - inMin - (inMin < 12 * 60 && outMin > 13 * 60 ? lunchMin : 0));
+      const offLunchOverlap = Math.max(0, Math.min(outMin, 13 * 60) - Math.max(inMin, 12 * 60));
+      workMin = Math.max(0, (outMin - inMin) - offLunchOverlap);
     }
 
     dayOTs.forEach(o => {
@@ -361,7 +432,9 @@ function recomputeDailyForMonth(yearMonth) {
   const employees = repoGetEmployees().filter(isActiveEmp);
   const year = yearMonth.slice(0, 4);
   const rawScans = repoReadRawByYear(year).rows;
-  const leaves = repoReadAll(SHEETS.LEAVE).rows.filter(isEffectiveLeave);
+  const allLeaveRows = repoReadAll(SHEETS.LEAVE).rows;
+  const leaves = allLeaveRows.filter(isEffectiveLeave);
+  const unpaidLeaves = allLeaveRows.filter(isUnpaidLeave);
   const ots = repoReadAll(SHEETS.OT).rows.filter(o => String(o.status).toUpperCase() === 'APPROVED' && String(o.ot_date).indexOf(yearMonth) === 0);
   const holidaySet = repoGetHolidaySet();
   const today = todayStr();
@@ -410,10 +483,11 @@ function recomputeDailyForMonth(yearMonth) {
       const scanCount = keepManualTimes ? ((scanIn ? 1 : 0) + (scanOut ? 1 : 0)) : dayScans.length;
 
       const dayLeaves = leaves.filter(l => String(l.employee_id) === empId && dateStr >= String(l.start_date) && dateStr <= String(l.end_date));
+      const dayUnpaidLeaves = unpaidLeaves.filter(l => String(l.employee_id) === empId && dateStr >= String(l.start_date) && dateStr <= String(l.end_date));
       const dayOTs = ots.filter(o => String(o.employee_id) === empId && String(o.ot_date) === dateStr);
 
       const obj = computeDayMetrics(emp, dateStr, scanIn, scanOut, scanCount, dayLeaves, dayOTs, offDay, isFuture, settings,
-        prev ? prev.admin_note : '', prev ? String(prev.status) : '');
+        prev ? prev.admin_note : '', prev ? String(prev.status) : '', dayUnpaidLeaves);
       newRows.push(headers.map(h => obj[h]));
     }
   });
@@ -452,7 +526,9 @@ function safeRecomputeEmployeeDates(employeeId, startDate, endDate) {
     const holidaySet = repoGetHolidaySet();
     const today = todayStr();
     const dailyData = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows;
-    const empLeaves = repoReadAll(SHEETS.LEAVE).rows.filter(l => isEffectiveLeave(l) && String(l.employee_id) === String(emp.employee_id));
+    const allEmpLeaves = repoReadAll(SHEETS.LEAVE).rows.filter(l => String(l.employee_id) === String(emp.employee_id));
+    const empLeaves = allEmpLeaves.filter(isEffectiveLeave);
+    const empUnpaidLeaves = allEmpLeaves.filter(isUnpaidLeave);
     const empOTs = repoReadAll(SHEETS.OT).rows.filter(o => String(o.status).toUpperCase() === 'APPROVED' && String(o.employee_id) === String(emp.employee_id));
 
     const d = new Date(sDate + 'T00:00:00+07:00');
@@ -466,10 +542,11 @@ function safeRecomputeEmployeeDates(employeeId, startDate, endDate) {
         const scanOut = String(existing.last_out || '');
         const scanCount = (scanIn ? 1 : 0) + (scanOut ? 1 : 0);
         const dayLeaves = empLeaves.filter(l => dateStr >= String(l.start_date) && dateStr <= String(l.end_date || l.start_date));
+        const dayUnpaidLeaves = empUnpaidLeaves.filter(l => dateStr >= String(l.start_date) && dateStr <= String(l.end_date || l.start_date));
         const dayOTs = empOTs.filter(o => String(o.ot_date) === dateStr);
         const computed = computeDayMetrics(emp, dateStr, scanIn, scanOut, scanCount, dayLeaves, dayOTs,
           isOffDay(dateStr, holidaySet), dateStr > today, settings, existing.admin_note,
-          (existing.status === 'CORRECTED' || existing.status === 'RESOLVED') ? existing.status : '');
+          (existing.status === 'CORRECTED' || existing.status === 'RESOLVED') ? existing.status : '', dayUnpaidLeaves);
         repoUpdateRow(SHEETS.ATTENDANCE_DAILY, existing._rowIndex, computed);
       }
       d.setDate(d.getDate() + 1);
@@ -508,9 +585,11 @@ function adminCorrectDaily(workDate, employeeId, firstIn, lastOut, adminNote, re
   const settings = repoGetSettings();
   const holidaySet = repoGetHolidaySet();
   const offDay = isOffDay(workDate, holidaySet);
-  const leaves = repoReadAll(SHEETS.LEAVE).rows.filter(l =>
-    isEffectiveLeave(l) && String(l.employee_id) === String(emp.employee_id) &&
+  const allDayLeaves = repoReadAll(SHEETS.LEAVE).rows.filter(l =>
+    String(l.employee_id) === String(emp.employee_id) &&
     workDate >= String(l.start_date) && workDate <= String(l.end_date));
+  const leaves = allDayLeaves.filter(isEffectiveLeave);
+  const unpaidLeaves = allDayLeaves.filter(isUnpaidLeave);
   const ots = repoReadAll(SHEETS.OT).rows.filter(o =>
     String(o.status).toUpperCase() === 'APPROVED' && String(o.employee_id) === String(emp.employee_id) && String(o.ot_date) === workDate);
 
@@ -518,7 +597,7 @@ function adminCorrectDaily(workDate, employeeId, firstIn, lastOut, adminNote, re
   const scanOut = String(lastOut || '').trim();
   const scanCount = (scanIn ? 1 : 0) + (scanOut ? 1 : 0);
   const computed = computeDayMetrics(emp, workDate, scanIn, scanOut, scanCount, leaves, ots, offDay, false, settings,
-    adminNote || reason, 'CORRECTED');
+    adminNote || reason, 'CORRECTED', unpaidLeaves);
 
   const { rows } = repoReadAll(SHEETS.ATTENDANCE_DAILY);
   const target = rows.find(r => String(r.employee_id) === String(emp.employee_id) && String(r.work_date) === workDate);
@@ -726,13 +805,37 @@ function getIndividualTimesheet(employeeId, yearMonth) {
 
   const holidayMap = repoGetHolidayMap();
   const holidaySet = new Set(Object.keys(holidayMap));
+  const skipScan = isSkipScanEmp(emp);
+  const rawScanByDate = {};
+  try {
+    repoReadRawByYear(yearMonth.slice(0, 4)).rows.forEach(s => {
+      if (String(s.employee_id) !== String(emp.employee_id)) return;
+      const t = String(s.timestamp || '');
+      if (t.indexOf(yearMonth) !== 0) return;
+      const wd = t.slice(0, 10);
+      const hm = t.slice(11, 16);
+      if (hm) (rawScanByDate[wd] = rawScanByDate[wd] || []).push(hm);
+    });
+  } catch (_) {}
+
   const daily = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
     .filter(r => String(r.employee_id) === String(emp.employee_id) && String(r.work_date).indexOf(yearMonth) === 0)
     .sort((a, b) => String(a.work_date).localeCompare(String(b.work_date)))
-    .map(r => Object.assign({}, r, {
-      is_off_day: isOffDay(String(r.work_date), holidaySet),
-      holiday_name: holidayMap[String(r.work_date)] || ''
-    }));
+    .map(r => {
+      const wd = String(r.work_date);
+      const off = isOffDay(wd, holidaySet);
+      const four = extractFourScans(rawScanByDate[wd] || [], r.first_in, r.last_out, off, skipScan);
+      return Object.assign({}, r, {
+        is_off_day: off,
+        holiday_name: holidayMap[wd] || '',
+        raw_scans: rawScanByDate[wd] || [],
+        lunch_out: four.lunch_out,
+        lunch_in: four.lunch_in,
+        worked_across_lunch: four.worked_across_lunch,
+        missing_lunch_out: four.missing_lunch_out,
+        missing_lunch_in: four.missing_lunch_in
+      });
+    });
 
   const leaves = repoReadAll(SHEETS.LEAVE).rows.filter(l =>
     String(l.employee_id) === String(emp.employee_id) &&
@@ -1011,6 +1114,7 @@ function getMonthlyMatrix(yearMonth) {
       const rawIn = dayRawScans.length >= 1 ? dayRawScans[0] : '';
       const rawOut = dayRawScans.length >= 2 ? dayRawScans[dayRawScans.length - 1] : '';
       const dayCorrs = corrByKey[key] || [];
+      const four = extractFourScans(dayRawScans, r ? r.first_in : '', r ? r.last_out : '', !!(dh.holidayName || dh.isSunday), isSkipScanEmp(emp));
 
       return {
         date: dh.date,
@@ -1029,6 +1133,10 @@ function getMonthlyMatrix(yearMonth) {
         raw_scans: dayRawScans,
         raw_in: rawIn,
         raw_out: rawOut,
+        lunch_out: four.lunch_out,
+        lunch_in: four.lunch_in,
+        missing_lunch_out: four.missing_lunch_out,
+        missing_lunch_in: four.missing_lunch_in,
         corrections: dayCorrs,
         work_minutes: r ? Number(r.work_minutes || 0) : 0,
         late_min: displayLate,
@@ -1046,6 +1154,8 @@ function getMonthlyMatrix(yearMonth) {
           hours: l.hours,
           days: l.days,
           status: l.status,
+          flags: l.flags || '',
+          is_unpaid: isUnpaidLeave(l),
           reason: l.reason || ''
         })),
         ots: dayOts.map(o => ({

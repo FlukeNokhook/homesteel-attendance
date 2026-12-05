@@ -1392,7 +1392,8 @@
       else if (c.isSunday) ev.push(`<div style="color:#475569;">📅 วันอาทิตย์ (วันหยุดประจำสัปดาห์)</div>`);
       (c.leaves || []).forEach(l => {
         const dur = l.duration_mode === 'HOURS' ? `${l.hours} ชม.` : `${l.days} วัน`;
-        ev.push(`<div style="color:#1e40af;">📝 ${esc(l.leave_type)} (${esc(dur)}) → <b>${esc(ST_TH[l.status] || l.status)}</b>${l.reason ? ` • ${esc(l.reason)}` : ''}</div>`);
+        const unpaidTag = l.is_unpaid ? ' <span style="color:#b91c1c; font-weight:700;">(ไม่ได้สิทธิ์ลา • นับเป็นขาดงาน)</span>' : '';
+        ev.push(`<div style="color:${l.is_unpaid ? '#991b1b' : '#1e40af'};">📝 ${esc(l.leave_type)} (${esc(dur)}) → <b>${esc(ST_TH[l.status] || l.status)}</b>${unpaidTag}${l.reason ? ` • ${esc(l.reason)}` : ''}</div>`);
       });
       (c.ots || []).forEach(o => {
         const offTag = o.offsite ? ' • จ่ายเต็มนอกสถานที่' : '';
@@ -1409,8 +1410,13 @@
       const badges = [];
       badges.push(`<span class="pill pill-green" style="font-size:12.5px;">⏱️ ทำงาน ${hm(c.work_minutes)} ชม.</span>`);
       if (c.late_min > 0) badges.push(`<span class="pill pill-red" style="font-size:12.5px;">⏰ สาย ${c.late_min} น.</span>`);
-      if (c.absent_min > 0) badges.push(`<span class="pill pill-red" style="font-size:12.5px;">🚫 ขาด ${(c.absent_min / 60).toFixed(1).replace('.0', '')} ชม.</span>`);
-      const activeDayLeaves = (c.leaves || []).filter(l => !['REJECTED', 'CANCELLED', 'ACKNOWLEDGED_UNPAID'].includes(String(l.status || '').toUpperCase()));
+      const unpaidDayLeaves = (c.leaves || []).filter(l => !!l.is_unpaid);
+      if (c.absent_min > 0) {
+        const absHrsStr = (c.absent_min / 60).toFixed(1).replace('.0', '');
+        const absReason = unpaidDayLeaves.length ? ` (${esc(unpaidDayLeaves[0].leave_type)}ไม่ได้สิทธิ์)` : '';
+        badges.push(`<span class="pill pill-red" style="font-size:12.5px;">🚫 ขาดงาน ${absHrsStr} ชม.${absReason}</span>`);
+      }
+      const activeDayLeaves = (c.leaves || []).filter(l => !l.is_unpaid && !['REJECTED', 'CANCELLED', 'ACKNOWLEDGED_UNPAID'].includes(String(l.status || '').toUpperCase()));
       if (activeDayLeaves.length) {
         activeDayLeaves.forEach(l => {
           const lHrs = l.duration_mode === 'HOURS' ? Number(l.hours || 0) : 8;
@@ -1436,6 +1442,13 @@
       const rawNote = String(c.admin_note || '');
       const isOffsiteInit = rawNote.indexOf('[นอกสถานที่]') !== -1 || rawNote.indexOf('นอกสถานที่') !== -1 || rawNote.indexOf('ต่างจังหวัด') !== -1;
       const cleanNote = rawNote.replace(/\[นอกสถานที่\]\s*/g, '').trim();
+
+      const lunchWarnParts = [];
+      if (c.missing_lunch_out) lunchWarnParts.push('ออกเที่ยง');
+      if (c.missing_lunch_in) lunchWarnParts.push('เข้าบ่าย');
+      const lunchWarnHtml = lunchWarnParts.length
+        ? `<div style="margin-top:5px; font-size:11.5px; color:#b45309; font-weight:600;">⚠️ ไม่พบสแกนรอบพักเที่ยง: ${lunchWarnParts.join(', ')} <span style="font-weight:400; color:#64748b;">(แจ้งเตือนเท่านั้น • ไม่หักค่าปรับ 10 บ.)</span></div>`
+        : '';
 
       let compareHtml = '';
       if (hasDiffFromRaw) {
@@ -1463,11 +1476,12 @@
               ${cleanNote ? `<div style="font-size:11.5px; color:#475569; margin-top:2px;">เหตุผล: <b>${esc(cleanNote)}</b></div>` : ''}
             </div>
           </div>
-          ${corrRows}
+          ${lunchWarnHtml}${corrRows}
         </div>`;
       } else if (rawScans.length) {
         compareHtml = `<div style="font-size:12px; color:var(--text-2); background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:7px 10px; margin-bottom:10px;">
           🖐️ สแกนจากเครื่อง (${rawScans.length} ครั้ง): <b class="mono">${esc(rawScans.join(', '))}</b> <span style="color:var(--green);">• ปกติ (ไม่มีการแก้ไข)</span>
+          ${lunchWarnHtml}
         </div>`;
       }
 
@@ -1752,7 +1766,11 @@
         if (r.holiday_name) ev.push(`<div style="color:#5b21b6;">🎉 วันหยุด: <b>${esc(r.holiday_name)}</b></div>`);
         (data.leaves || []).filter(l => wd >= String(l.start_date) && wd <= String(l.end_date || l.start_date)).forEach(l => {
           const dur = l.duration_mode === 'HOURS' ? `${l.hours} ชม.` : `${l.days} วัน`;
-          ev.push(`<div style="color:#1e40af;">📝 ${esc(l.leave_type)} (${esc(dur)}) → <b>${esc(ST_TH[l.status] || l.status)}</b></div>`);
+          const lf = String(l.flags || '');
+          const lst = String(l.status || '').toUpperCase();
+          const isUnpaid = lst !== 'CANCELLED' && lst !== 'REJECTED' && (lst === 'ACKNOWLEDGED_UNPAID' || (l.leave_type === 'ลากิจ' && (lf.indexOf('PERSONAL_UNDER_8H_UNPAID') !== -1 || lf.indexOf('PERSONAL_LIMIT_EXCEEDED') !== -1)));
+          const unpaidTag = isUnpaid ? ' <span style="color:#b91c1c; font-weight:700;">(ไม่ได้สิทธิ์ลา • นับเป็นขาดงาน)</span>' : '';
+          ev.push(`<div style="color:${isUnpaid ? '#991b1b' : '#1e40af'};">📝 ${esc(l.leave_type)} (${esc(dur)}) → <b>${esc(ST_TH[l.status] || l.status)}</b>${unpaidTag}</div>`);
         });
         (data.ots || []).filter(o => String(o.ot_date) === wd).forEach(o => {
           const tr = (o.approved_start && o.approved_end) ? `${o.approved_start}–${o.approved_end}` : `${o.requested_start}–${o.requested_end}`;
@@ -1770,8 +1788,31 @@
         return ev.length ? `<div style="display:grid; gap:3px; font-size:12px; line-height:1.4;">${ev.join('')}</div>` : '<span class="card-sub">-</span>';
       };
 
-      $('personTable').innerHTML = data.daily.length ? `<div class="table-wrap"><table>
-        <thead><tr><th>วันที่</th><th>สถานะ</th><th>เข้า</th><th>ออก</th><th class="num">ทำงาน</th><th class="num">สาย</th><th class="num">ลา (ชม.)</th><th class="num">OT จ่าย</th><th>เหตุการณ์ (Events)</th><th></th></tr></thead>
+      const fmtInCell = r => {
+        if (!r.first_in && !r.lunch_in) return '<span class="card-sub">-</span>';
+        const isAfternoonOnly = r.first_in && r.first_in >= '12:00' && !r.worked_across_lunch;
+        const top = isAfternoonOnly ? '<span class="card-sub">-</span>' : `<b>${esc(r.first_in || '-')}</b>`;
+        let bot = '';
+        if (isAfternoonOnly) bot = `<b>${esc(r.first_in)}</b>`;
+        else if (r.lunch_in) bot = `<span style="color:#0f766e;">${esc(r.lunch_in)}</span>`;
+        else if (r.missing_lunch_in) bot = `<span style="color:#b45309; font-size:11px; font-weight:600;" title="ไม่ได้สแกนเข้าบ่าย (ไม่หัก 10 บ.)">⚠️ ไม่สแกน</span>`;
+        else bot = '<span class="card-sub">-</span>';
+        return `<div class="mono" style="line-height:1.35;"><div>${top}</div><div>${bot}</div></div>`;
+      };
+      const fmtOutCell = r => {
+        if (!r.last_out && !r.lunch_out) return '<span class="card-sub">-</span>';
+        const isMorningOnly = r.last_out && r.last_out <= '13:00' && !r.worked_across_lunch;
+        let top = '';
+        if (isMorningOnly) top = `<b>${esc(r.last_out)}</b>`;
+        else if (r.lunch_out) top = `<span style="color:#0f766e;">${esc(r.lunch_out)}</span>`;
+        else if (r.missing_lunch_out) top = `<span style="color:#b45309; font-size:11px; font-weight:600;" title="ไม่ได้สแกนออกเที่ยง (ไม่หัก 10 บ.)">⚠️ ไม่สแกน</span>`;
+        else top = '<span class="card-sub">-</span>';
+        const bot = isMorningOnly ? '<span class="card-sub">-</span>' : `<b>${esc(r.last_out || '-')}</b>`;
+        return `<div class="mono" style="line-height:1.35;"><div>${top}</div><div>${bot}</div></div>`;
+      };
+
+      $('personTable').innerHTML = data.daily.length ? `<div class="table-wrap sticky-head"><table>
+        <thead><tr><th>วันที่</th><th>สถานะ</th><th>เข้า<div style="font-size:10.5px; font-weight:400; color:var(--muted);">เช้า / บ่าย</div></th><th>ออก<div style="font-size:10.5px; font-weight:400; color:var(--muted);">เที่ยง / เย็น</div></th><th class="num">ทำงาน</th><th class="num">สาย</th><th class="num">ขาดงาน</th><th class="num">ลา (ชม.)</th><th class="num">OT จ่าย</th><th>เหตุการณ์ (Events)</th><th></th></tr></thead>
         <tbody>${data.daily.map(r => {
           const p = dateParts(r.work_date);
           const isFutureDay = String(r.work_date) > todayIsoStr;
@@ -1779,13 +1820,15 @@
           const cls = r.flags ? 'row-exc' : ((r.is_off_day && !r.first_in) || isUpcoming ? 'row-off' : '');
           const stLabel = isUpcoming ? 'ยังไม่ถึงวัน' : (r.status === 'RESOLVED' ? 'ตรวจแล้ว' : thStatus(r.status));
           const stClass = isUpcoming ? 'pill-gray' : (r.status === 'CORRECTED' ? 'pill-violet' : r.flags ? 'pill-amber' : Number(r.absent_min) > 0 ? 'pill-red' : r.is_off_day ? 'pill-gray' : 'pill-green');
+          const absDisp = Number(r.absent_min) > 0 ? `<span style="color:var(--red); font-weight:700;">${hm(r.absent_min)}</span>` : '-';
           return `<tr class="${cls}">
             <td><div class="date-badge"><b>${p.day}</b><span>${p.dow}</span></div></td>
             <td><span class="pill ${stClass}">${esc(stLabel)}</span></td>
-            <td class="mono">${esc(r.first_in || '-')}</td>
-            <td class="mono">${esc(r.last_out || '-')}</td>
+            <td>${fmtInCell(r)}</td>
+            <td>${fmtOutCell(r)}</td>
             <td class="num">${hm(r.work_minutes)}</td>
             <td class="num">${hm(r.late_min)}</td>
+            <td class="num">${absDisp}</td>
             <td class="num">${num(r.leave_hours)}</td>
             <td class="num"><b>${num(r.ot_paid_hours)}</b></td>
             <td style="min-width:240px;">${buildDayEvents(r)}</td>
