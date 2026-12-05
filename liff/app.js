@@ -631,22 +631,21 @@ async function submitOT(e) {
 /* ================= Missed Scan & My Attendance ================= */
 function onMsTypeChange() {
   const t = radioVal('msType');
-  const lbl = $('msTimeLabel');
-  const tIn = $('msTime');
+  const inWrap = $('msTimeInWrap');
   const outWrap = $('msTimeOutWrap');
+  const row = $('msTimeRow');
   if (t === 'OUT') {
-    if (lbl) lbl.textContent = 'เวลาออกจริง';
-    if (tIn) tIn.value = '17:00';
-    if (outWrap) outWrap.classList.add('hidden');
-  } else if (t === 'IN') {
-    if (lbl) lbl.textContent = 'เวลาเข้าจริง';
-    if (tIn) tIn.value = '08:00';
-    if (outWrap) outWrap.classList.add('hidden');
-  } else {
-    if (lbl) lbl.textContent = 'เวลาเข้าจริง';
-    if (tIn) tIn.value = '08:00';
-    if ($('msTimeOut')) $('msTimeOut').value = '17:00';
+    if (inWrap) inWrap.classList.add('hidden');
     if (outWrap) outWrap.classList.remove('hidden');
+    if (row) row.style.gridTemplateColumns = '1fr';
+  } else if (t === 'IN') {
+    if (inWrap) inWrap.classList.remove('hidden');
+    if (outWrap) outWrap.classList.add('hidden');
+    if (row) row.style.gridTemplateColumns = '1fr';
+  } else {
+    if (inWrap) inWrap.classList.remove('hidden');
+    if (outWrap) outWrap.classList.remove('hidden');
+    if (row) row.style.gridTemplateColumns = '1fr 1fr';
   }
 }
 
@@ -657,11 +656,13 @@ async function submitMissedScan(e) {
   setLoading(true, 'กำลังแจ้งลืมสแกนนิ้ว...');
   try {
     const scanType = radioVal('msType');
+    const timeIn = $('msTimeIn') ? $('msTimeIn').value : '08:00';
+    const timeOut = $('msTimeOut') ? $('msTimeOut').value : '17:00';
     const res = await callApi('liff_report_missed_scan', {
       work_date: $('msDate').value,
       scan_type: scanType,
-      approx_time: $('msTime').value,
-      approx_time_out: scanType === 'BOTH' && $('msTimeOut') ? $('msTimeOut').value : '',
+      approx_time: scanType === 'OUT' ? timeOut : timeIn,
+      approx_time_out: scanType === 'BOTH' ? timeOut : '',
       is_offsite: $('msOffsite') ? $('msOffsite').checked : false,
       reason: $('msReason').value.trim()
     });
@@ -678,6 +679,7 @@ async function submitMissedScan(e) {
 }
 
 function renderAttendance() {
+  onMsTypeChange();
   const missed = (DATA.attendance && DATA.attendance.missedScans) || [];
   if ($('myMissedList')) {
     const ST_MS = { OPEN: ['รอตรวจสอบ', 'PENDING'], RESOLVED: ['อนุมัติแล้ว', 'APPROVED'], REJECTED: ['ไม่อนุมัติ', 'REJECTED'] };
@@ -694,16 +696,6 @@ function renderAttendance() {
       </div>`;
     }).join('') : '<div class="empty"><i>🔔</i>ยังไม่มีรายการแจ้งลืมสแกน</div>';
   }
-
-  const daily = (DATA.attendance && DATA.attendance.daily) || [];
-  $('myAttendanceList').innerHTML = daily.length ? daily.slice(0, 20).map(r => `
-    <div class="item">
-      <div class="item-ico" style="background:var(--brand-soft)">🕒</div>
-      <div class="item-body">
-        <div class="item-top"><div class="item-title">${esc(thaiDate(r.work_date))}</div><span class="pill pill-${r.flags ? 'PENDING' : 'APPROVED'}">${esc(r.status)}</span></div>
-        <div class="item-meta">เข้า: <b>${esc(r.first_in || '-')}</b> • ออก: <b>${esc(r.last_out || '-')}</b>${Number(r.late_min) > 0 ? ` • สาย ${r.late_min} น.` : ''}${Number(r.ot_paid_hours) > 0 ? ` • OT ${r.ot_paid_hours} ชม.` : ''}</div>
-      </div>
-    </div>`).join('') : '<div class="empty"><i>🕒</i>ยังไม่มีข้อมูลเวลาเข้า-ออกของเดือนนี้</div>';
 }
 
 /* ================= History ================= */
@@ -743,17 +735,36 @@ function renderHistory() {
     const ots = DATA.ots || [];
     $('historyList').innerHTML = daily.map(r => {
       const wd = String(r.work_date);
+      const isPast = wd < todayIso();
       const dayLeaves = leaves.filter(l => wd >= String(l.start_date) && wd <= String(l.end_date || l.start_date));
       const dayOts = ots.filter(o => String(o.ot_date) === wd);
-      const stCls = (r.status === 'ABSENT' || r.flags) ? 'REJECTED'
-        : (r.status === 'OFF' || r.status === 'PENDING_SCAN' ? 'PENDING' : 'APPROVED');
+      const effLeaves = dayLeaves.filter(l => {
+        const st = String(l.status || '').toUpperCase();
+        const fl = String(l.flags || '');
+        if (st === 'REJECTED' || st === 'CANCELLED' || st === 'ACKNOWLEDGED_UNPAID') return false;
+        if (l.leave_type === 'ลาพักร้อน' && st !== 'APPROVED') return false;
+        if (l.leave_type === 'ลากิจ' && (fl.indexOf('PERSONAL_UNDER_8H_UNPAID') !== -1 || fl.indexOf('PERSONAL_LIMIT_EXCEEDED') !== -1)) return false;
+        return true;
+      });
+      const hasFullLeave = effLeaves.length > 0 && (Number(r.leave_hours) >= 8 || effLeaves.some(l => String(l.duration_mode) === 'FULL_DAY'));
+      let dispStatus = r.status;
+      if (dispStatus === 'PENDING_SCAN' && isPast) {
+        dispStatus = hasFullLeave ? 'LEAVE' : 'ABSENT';
+      } else if (hasFullLeave && !r.first_in && !r.last_out && dispStatus !== 'OFF') {
+        dispStatus = 'LEAVE';
+      }
+      const stLabel = dispStatus === 'LEAVE'
+        ? (effLeaves[0] ? effLeaves[0].leave_type : 'ลางาน')
+        : (dayStatusTh[dispStatus] || dispStatus);
+      const stCls = (dispStatus === 'ABSENT' || r.flags) ? 'REJECTED'
+        : (dispStatus === 'OFF' || dispStatus === 'PENDING_SCAN' ? 'PENDING' : 'APPROVED');
       const scanLine = (r.first_in || r.last_out)
-        ? `เข้า <b>${esc(r.first_in || '-')}</b> • ออก <b>${esc(r.last_out || (r.status === 'WORKING' ? 'ยังไม่ถึงเวลาออก' : '-'))}</b>${Number(r.late_min) > 0 ? ` • <span style="color:#b91c1c;">สาย ${r.late_min} น.</span>` : ''}`
-        : (r.status === 'OFF' ? 'วันหยุด' : (r.status === 'PENDING_SCAN' ? 'รอสแกนเข้างาน' : 'ไม่พบข้อมูลสแกนนิ้ว'));
+        ? `เข้า <b>${esc(r.first_in || '-')}</b> • ออก <b>${esc(r.last_out || (dispStatus === 'WORKING' ? 'ยังไม่ถึงเวลาออก' : '-'))}</b>${Number(r.late_min) > 0 ? ` • <span style="color:#b91c1c;">สาย ${r.late_min} น.</span>` : ''}${Number(r.absent_min) > 0 ? ` • <span style="color:#b91c1c;">ขาด ${(r.absent_min / 60).toFixed(1).replace('.0', '')} ชม.</span>` : ''}`
+        : (dispStatus === 'OFF' ? 'วันหยุด' : (dispStatus === 'LEAVE' ? 'ลางานเต็มวัน (ได้รับสิทธิ์)' : (dispStatus === 'PENDING_SCAN' ? 'รอสแกนเข้างาน' : 'ไม่พบข้อมูลสแกนนิ้ว')));
       const lvLines = dayLeaves.map(l => `<br>📝 ${esc(l.leave_type)} (${esc(leaveDur(l))}) • ${esc(STATUS_TH[l.status] || l.status)}`).join('');
       const otLines = dayOts.map(o => `<br>⏰ OT ${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)} • ${esc(STATUS_TH[o.status] || o.status)}${Number(r.ot_paid_hours) > 0 ? ` (ได้จริง ${r.ot_paid_hours} ชม.)` : ''}`).join('');
       return `<div class="item"><div class="item-ico" style="background:var(--brand-soft)">🕒</div><div class="item-body">
-        <div class="item-top"><div class="item-title">${esc(thaiDate(wd))}</div><span class="pill pill-${stCls}">${esc(dayStatusTh[r.status] || r.status)}</span></div>
+        <div class="item-top"><div class="item-title">${esc(thaiDate(wd))}</div><span class="pill pill-${stCls}">${esc(stLabel)}</span></div>
         <div class="item-meta">${scanLine}${lvLines}${otLines}</div>
       </div></div>`;
     }).join('');

@@ -183,9 +183,9 @@
         </form>
       </section>
 
-      <!-- ===== Tab: Attendance & Missed Scan ===== -->
+      <!-- ===== Tab: Missed Scan ===== -->
       <section id="tab-attendance" class="tab hidden">
-        <div class="section-title">แจ้งลืมสแกนนิ้ว & เวลาเข้า-ออก</div>
+        <div class="section-title">แจ้งลืมสแกนนิ้ว</div>
         <form id="missedForm" class="card" onsubmit="submitMissedScan(event)">
           <div style="font-weight:700; margin-bottom:10px;">🔔 แจ้งลืมสแกนนิ้ว</div>
           <label class="label">ลืมสแกนช่วงไหน</label>
@@ -194,19 +194,19 @@
             <label><input type="radio" name="msType" value="IN" onchange="onMsTypeChange()"><span>เข้างาน</span></label>
             <label><input type="radio" name="msType" value="BOTH" onchange="onMsTypeChange()"><span>ทั้งคู่</span></label>
           </div>
-          <div class="row-2">
-            <div class="field">
-              <label class="label" for="msDate">วันที่ลืมสแกน</label>
-              <input type="date" id="msDate" class="input" required />
-            </div>
-            <div class="field">
-              <label class="label" id="msTimeLabel" for="msTime">เวลาออกจริง</label>
-              <input type="time" id="msTime" class="input" value="17:00" />
-            </div>
+          <div class="field">
+            <label class="label" for="msDate">วันที่ลืมสแกน</label>
+            <input type="date" id="msDate" class="input" required />
           </div>
-          <div id="msTimeOutWrap" class="field hidden">
-            <label class="label" for="msTimeOut">เวลาออกจริง</label>
-            <input type="time" id="msTimeOut" class="input" value="17:00" />
+          <div class="row-2" id="msTimeRow">
+            <div class="field hidden" id="msTimeInWrap">
+              <label class="label" for="msTimeIn">เวลาเข้าจริง</label>
+              <input type="time" id="msTimeIn" class="input" value="08:00" />
+            </div>
+            <div class="field" id="msTimeOutWrap">
+              <label class="label" for="msTimeOut">เวลาออกจริง</label>
+              <input type="time" id="msTimeOut" class="input" value="17:00" />
+            </div>
           </div>
           <label style="display:flex; align-items:center; gap:9px; padding:10px 12px; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe; margin-bottom:10px; font-size:13.5px; color:#1e3a8a; cursor:pointer;">
             <input type="checkbox" id="msOffsite" style="width:18px; height:18px; accent-color:var(--brand);" />
@@ -221,9 +221,6 @@
 
         <div class="group-label">รายการแจ้งลืมสแกนล่าสุดของฉัน</div>
         <div id="myMissedList"></div>
-
-        <div class="group-label">เวลาเข้า-ออกเดือนนี้</div>
-        <div id="myAttendanceList"></div>
       </section>
 
       <!-- ===== Tab: History ===== -->
