@@ -2854,7 +2854,8 @@
         deduct_damage: neg('piDmg'),
         deduct_other: neg('piOther'),
         deduct_forbid_absent: neg('piForbid'),
-        tax: neg('piTax')
+        tax: neg('piTax'),
+        year_month: $('monthPicker').value
       };
       try {
         await call('adminUpdatePayrollRow', e.rowIndex, payload);

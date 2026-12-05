@@ -372,12 +372,23 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
         ];
 
         // 1) เบี้ยขยันต่อเนื่องอัตโนมัติ (500 -> 650 -> 800)
+        // กรณีเดือนเปลี่ยนผ่านที่ยังไม่มีประวัติเดือนก่อนหน้า (prevStreak = 0) แต่แอดมินตั้งไว้ที่ 650 หรือ 800 แล้ว -> คงขั้นนั้นไว้ไม่ให้ทับกลับเป็น 500
         const eligible = (st.lateMin === 0 && st.absentMin === 0 && st.leaveHours === 0 && st.workDays > 0);
         let streak = 0;
         let dilAmt = 0;
         if (eligible) {
-          streak = (prevStreakMap[code] || 0) + 1;
-          dilAmt = streak >= 3 ? 800 : (streak === 2 ? 650 : 500);
+          const prevSt = prevStreakMap[code] || 0;
+          const existingDil = Number(diligenceCol[i][0]) || 0;
+          if (prevSt === 0 && existingDil >= 800) {
+            streak = 3;
+            dilAmt = 800;
+          } else if (prevSt === 0 && existingDil >= 650) {
+            streak = 2;
+            dilAmt = 650;
+          } else {
+            streak = prevSt + 1;
+            dilAmt = streak >= 3 ? 800 : (streak === 2 ? 650 : 500);
+          }
         }
         diligenceCol[i][0] = dilAmt;
 
@@ -664,6 +675,52 @@ function updatePayrollCalculationRow(rowIndex, updates, actor) {
 
   SpreadsheetApp.flush();
   try { CacheService.getScriptCache().remove('cache_base_salary_map'); } catch (_) {}
+
+  // หากแอดมินปรับยอดเบี้ยขยันเอง (เช่น กด 650 หรือ 800 ในเดือนเปลี่ยนผ่าน) -> บันทึก diligence_streak ลง Payroll_Monthly_Log เพื่อให้เดือนถัดไปนับขั้นต่อเนื่องอัตโนมัติ
+  if (after.diligence !== undefined) {
+    try {
+      const ym = String(updates.year_month || '').trim() || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
+      if (/^\d{4}-\d{2}$/.test(ym)) {
+        const meta = sheet.getRange(rowIndex, 1, 1, 2).getValues()[0];
+        const rawCode = String(meta[0] || '').trim();
+        const empName = String(meta[1] || '').trim();
+        const k = normEmpCode(rawCode);
+        if (k) {
+          const dilVal = Number(after.diligence) || 0;
+          const streak = dilVal >= 800 ? 3 : (dilVal >= 650 ? 2 : (dilVal >= 500 ? 1 : 0));
+          ensureBonusSheets();
+          const logRows = repoReadAll(SHEETS.PAYROLL_MONTHLY_LOG).rows;
+          const hit = logRows.find(r => String(r.year_month || '').trim() === ym && normEmpCode(r.code || r.employee_id) === k);
+          if (hit) {
+            repoUpdateRow(SHEETS.PAYROLL_MONTHLY_LOG, hit._rowIndex, {
+              diligence_eligible: streak > 0 ? 'TRUE' : 'FALSE',
+              diligence_streak: streak,
+              diligence_amount: dilVal,
+              updated_at: nowStr()
+            });
+          } else {
+            repoAppendRow(SHEETS.PAYROLL_MONTHLY_LOG, {
+              year_month: ym,
+              employee_id: rawCode,
+              code: rawCode,
+              name: empName,
+              work_days: 0, late_min: 0, absent_min: 0, leave_hours: 0,
+              diligence_eligible: streak > 0 ? 'TRUE' : 'FALSE',
+              diligence_streak: streak,
+              diligence_amount: dilVal,
+              missing_scan_count: 0, forbid_absent_days: 0, forbid_absent_deduct: 0,
+              uniform_deducted: 0, uniform_applied: 'FALSE',
+              updated_at: nowStr()
+            });
+          }
+          repoClearCache();
+        }
+      }
+    } catch (e) {
+      Logger.log('sync diligence streak skip: ' + e.message);
+    }
+  }
+
   repoAppendAuditLog(actor || 'admin', 'EDIT_PAYROLL_ROW', 'Calculation', 'ROW_' + rowIndex, before, after, 'แก้ไขตัวเลขเงินเดือนจาก Dashboard');
   return { ok: true };
 }
