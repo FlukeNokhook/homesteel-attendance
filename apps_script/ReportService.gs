@@ -343,7 +343,14 @@ function computeDayMetrics(emp, dateStr, scanIn, scanOut, dayScansCount, dayLeav
         absentMin = Math.min(maxPossibleAbs, unpaidLeaveMin);
       }
 
-      if (workMin < shortWorkMin && totalEffectiveLeaveMin === 0 && unpaidLeaveMin === 0) {
+      // ออกก่อนเวลา 17:00 โดยไม่มีใบลาครอบคลุม -> แจ้งเตือน EARLY_LEAVE และรวมเป็นขาดงาน (หักขาดงาน)
+      if (earlyMin > 0) {
+        const maxPossibleAbs = Math.max(0, workHoursMin - workMin - totalEffectiveLeaveMin);
+        absentMin = Math.min(maxPossibleAbs, absentMin + earlyMin);
+        flags.push('EARLY_LEAVE');
+      }
+
+      if (workMin < shortWorkMin && totalEffectiveLeaveMin === 0 && unpaidLeaveMin === 0 && earlyMin === 0) {
         flags.push('SHORT_WORK');
       }
     } else {
@@ -647,6 +654,7 @@ function getMonthOverview(yearMonth) {
       const labelMap = {
         ODD_SCAN: 'ลืมสแกนเข้าหรือออก',
         SHORT_WORK: 'ชั่วโมงทำงานน้อยผิดปกติ',
+        EARLY_LEAVE: 'ออกก่อนเวลา / ทำงานไม่ครบ 8 ชม.',
         OT_CAPPED: 'โอทีสแกนจริงน้อยกว่าที่อนุมัติ',
         OT_NO_SCAN: 'มีโอทีอนุมัติแต่ไม่มีสแกนนิ้วครบ',
         LEAVE_SCAN_CONFLICT: 'มีทั้งใบลาเต็มวันและสแกนนิ้วในวันเดียวกัน',
