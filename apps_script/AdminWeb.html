@@ -1792,25 +1792,23 @@
       };
 
       const fmtInCell = r => {
-        if (!r.first_in && !r.lunch_in) return '<span class="card-sub">-</span>';
-        const isAfternoonOnly = r.first_in && r.first_in >= '12:00' && !r.worked_across_lunch;
-        const top = isAfternoonOnly ? '<span class="card-sub">-</span>' : `<b>${esc(r.first_in || '-')}</b>`;
-        let bot = '';
-        if (isAfternoonOnly) bot = `<b>${esc(r.first_in)}</b>`;
-        else if (r.lunch_in) bot = `<span style="color:#0f766e;">${esc(r.lunch_in)}</span>`;
+        const mIn = r.morning_in || '';
+        const lIn = r.lunch_in || '';
+        if (!mIn && !lIn && !r.missing_lunch_in) return '<span class="card-sub">-</span>';
+        const top = mIn ? `<b>${esc(mIn)}</b>` : '<span class="card-sub">-</span>';
+        let bot = '<span class="card-sub">-</span>';
+        if (lIn) bot = `<span style="color:#0f766e; font-weight:600;">${esc(lIn)}</span>`;
         else if (r.missing_lunch_in) bot = `<span style="color:#b45309; font-size:11px; font-weight:600;" title="ไม่ได้สแกนเข้าบ่าย (ไม่หัก 10 บ.)">⚠️ ไม่สแกน</span>`;
-        else bot = '<span class="card-sub">-</span>';
         return `<div class="mono" style="line-height:1.35;"><div>${top}</div><div>${bot}</div></div>`;
       };
       const fmtOutCell = r => {
-        if (!r.last_out && !r.lunch_out) return '<span class="card-sub">-</span>';
-        const isMorningOnly = r.last_out && r.last_out <= '13:00' && !r.worked_across_lunch;
-        let top = '';
-        if (isMorningOnly) top = `<b>${esc(r.last_out)}</b>`;
-        else if (r.lunch_out) top = `<span style="color:#0f766e;">${esc(r.lunch_out)}</span>`;
+        const lOut = r.lunch_out || '';
+        const eOut = r.evening_out || '';
+        if (!lOut && !eOut && !r.missing_lunch_out) return '<span class="card-sub">-</span>';
+        let top = '<span class="card-sub">-</span>';
+        if (lOut) top = `<span style="color:#0f766e; font-weight:600;">${esc(lOut)}</span>`;
         else if (r.missing_lunch_out) top = `<span style="color:#b45309; font-size:11px; font-weight:600;" title="ไม่ได้สแกนออกเที่ยง (ไม่หัก 10 บ.)">⚠️ ไม่สแกน</span>`;
-        else top = '<span class="card-sub">-</span>';
-        const bot = isMorningOnly ? '<span class="card-sub">-</span>' : `<b>${esc(r.last_out || '-')}</b>`;
+        const bot = eOut ? `<b>${esc(eOut)}</b>` : '<span class="card-sub">-</span>';
         return `<div class="mono" style="line-height:1.35;"><div>${top}</div><div>${bot}</div></div>`;
       };
 

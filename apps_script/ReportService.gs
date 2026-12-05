@@ -215,25 +215,54 @@ function extractFourScans(rawScans, firstIn, lastOut, offDay, skipScan) {
   const outMin = lastOut ? parseHmToMinutes(lastOut) : null;
   const workedAcrossLunch = !offDay && !skipScan && inMin !== null && outMin !== null && inMin < 12 * 60 && outMin > 13 * 60;
 
+  let morningIn = '';
   let lunchOut = '';
   let lunchIn = '';
-  if (scans.length >= 3) {
-    const mid = scans.slice(1, -1).filter(t => {
-      const m = parseHmToMinutes(t);
-      return m >= 11 * 60 + 30 && m <= 13 * 60 + 30;
-    });
-    if (mid.length >= 2) {
-      lunchOut = mid[0];
-      lunchIn = mid[mid.length - 1];
-    } else if (mid.length === 1) {
-      const m = parseHmToMinutes(mid[0]);
-      if (m <= 12 * 60 + 30) lunchOut = mid[0];
-      else lunchIn = mid[0];
+  let eveningOut = '';
+
+  const morningScans = [];
+  const middayScans = [];
+  const eveningScans = [];
+  scans.forEach(t => {
+    const m = parseHmToMinutes(t);
+    if (m < 11 * 60 + 30) morningScans.push(t);
+    else if (m <= 13 * 60 + 30) middayScans.push(t);
+    else eveningScans.push(t);
+  });
+
+  if (morningScans.length) morningIn = morningScans[0];
+  if (eveningScans.length) eveningOut = eveningScans[eveningScans.length - 1];
+
+  if (middayScans.length >= 2) {
+    lunchOut = middayScans[0];
+    lunchIn = middayScans[middayScans.length - 1];
+  } else if (middayScans.length === 1) {
+    const t = middayScans[0];
+    const m = parseHmToMinutes(t);
+    if (!morningIn && eveningOut) {
+      // มาทำงานครึ่งบ่าย (เช่น 12:14 - 17:03) -> สแกนเที่ยงคือเข้าบ่าย
+      lunchIn = t;
+    } else if (morningIn && !eveningOut) {
+      // เข้าเช้าแล้วมีสแกนช่วงเที่ยงครั้งเดียว (เช่น 07:55 - 12:05 หรือ 07:59 - 12:59)
+      if (m <= 12 * 60 + 30) lunchOut = t;
+      else lunchIn = t;
+    } else {
+      if (m <= 12 * 60 + 30) lunchOut = t;
+      else lunchIn = t;
     }
   }
+
+  // รองรับกรณีแอดมินแก้เวลาเอง (CORRECTED) หรือ skip_scan ที่ไม่มี rawScans
+  if (firstIn && !morningIn && inMin !== null && inMin < 12 * 60) morningIn = firstIn;
+  if (firstIn && !morningIn && !lunchIn && inMin !== null && inMin >= 12 * 60) lunchIn = firstIn;
+  if (lastOut && !eveningOut && outMin !== null && outMin > 13 * 60 + 30) eveningOut = lastOut;
+  if (lastOut && !eveningOut && !lunchOut && outMin !== null && outMin <= 13 * 60 + 30 && lastOut !== lunchIn && lastOut !== morningIn) lunchOut = lastOut;
+
   return {
+    morning_in: morningIn,
     lunch_out: lunchOut,
     lunch_in: lunchIn,
+    evening_out: eveningOut,
     worked_across_lunch: workedAcrossLunch,
     missing_lunch_out: workedAcrossLunch && !lunchOut,
     missing_lunch_in: workedAcrossLunch && !lunchIn
@@ -837,8 +866,10 @@ function getIndividualTimesheet(employeeId, yearMonth) {
         is_off_day: off,
         holiday_name: holidayMap[wd] || '',
         raw_scans: rawScanByDate[wd] || [],
+        morning_in: four.morning_in,
         lunch_out: four.lunch_out,
         lunch_in: four.lunch_in,
+        evening_out: four.evening_out,
         worked_across_lunch: four.worked_across_lunch,
         missing_lunch_out: four.missing_lunch_out,
         missing_lunch_in: four.missing_lunch_in
