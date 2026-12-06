@@ -40,6 +40,14 @@ function formatLeaveDur(rec) {
   return rec.days + ' วัน';
 }
 
+function formatEmpNameWithNick(empId, fallbackName) {
+  const emp = empId ? repoFindEmployeeById(empId) : null;
+  const name = String((emp && emp.name) || fallbackName || '').trim();
+  const nick = String((emp && emp.nickname) || '').trim();
+  if (!name) return empId ? ('รหัส ' + empId) : '-';
+  return (nick && nick !== name) ? (name + ' (' + nick + ')') : name;
+}
+
 function notifyApproverNewLeave(rec, extra) {
   const cfg = getAppConfig();
   const info = extra || {};
@@ -66,9 +74,10 @@ function notifyApproverNewLeave(rec, extra) {
     }
   }
 
+  const empDisp = formatEmpNameWithNick(rec.employee_id, rec.name);
   const consecLine = info.consecutiveAlert ? '🚨 ' + info.consecutiveAlert : '';
   const vacLine = (rec.leave_type === 'ลาพักร้อน' && info.quotas)
-    ? '🌴 สิทธิ์ลาพักร้อนคงเหลือของ ' + rec.name + ': ' + info.quotas.vacationRemaining + '/' + info.quotas.vacationLimit + ' วัน'
+    ? '🌴 สิทธิ์ลาพักร้อนคงเหลือของ ' + empDisp + ': ' + info.quotas.vacationRemaining + '/' + info.quotas.vacationLimit + ' วัน'
     : '';
   const personalWarnLine = (rec.leave_type === 'ลากิจ' && String(rec.flags || '').indexOf('PERSONAL_UNDER_8H_UNPAID') !== -1)
     ? '⚠️ แจ้งลากิจล่วงหน้าน้อยกว่า 8 ชม. — ถือเป็นวันขาดงาน ไม่นับชั่วโมงทำงาน และมีผลต่อการคิดเงินเดือน'
@@ -77,7 +86,7 @@ function notifyApproverNewLeave(rec, extra) {
   const msg = [
     header,
     '',
-    '👤 ' + rec.name,
+    '👤 ' + empDisp,
     '📌 ' + rec.leave_type + ' • ' + formatLeaveDur(rec),
     '📅 ' + dateText,
     '💬 ' + (rec.reason || '-'),
@@ -101,7 +110,7 @@ function notifyApproverNewOT(rec, actualScan) {
   const msg = [
     '⏰ มีคำขอทำโอทีรออนุมัติครับ',
     '',
-    '👤 ' + rec.name,
+    '👤 ' + formatEmpNameWithNick(rec.employee_id, rec.name),
     '📅 ' + formatThaiFullDate(rec.ot_date) + ' • ' + rec.requested_start + '-' + rec.requested_end + ' (' + rec.requested_hours + ' ชม.)',
     '🔧 งาน: ' + (rec.job_reference || '-'),
     scanLine,
@@ -117,7 +126,7 @@ function notifyApproverMissedScan(rec) {
   const msg = [
     '🔔 พนักงานแจ้งลืมสแกนนิ้ว (ส่งเข้า Exception List แล้ว)',
     '',
-    '👤 ' + rec.name,
+    '👤 ' + formatEmpNameWithNick(rec.employee_id, rec.name),
     '📅 วันที่: ' + formatThaiFullDate(rec.work_date) + ' (ลืมสแกน' + scanLabel + ')',
     rec.approx_time ? '🕐 เวลาโดยประมาณ: ' + rec.approx_time : '',
     '💬 เหตุผล: ' + (rec.reason || '-')
@@ -129,7 +138,7 @@ function notifyApproverMissedScan(rec) {
 function notifyApproverMedicalCertUploaded(rec) {
   const msg = [
     '📎 พนักงานแนบใบรับรองแพทย์เพิ่มเติมแล้วครับ',
-    '👤 ' + rec.name + ' • ลาป่วยวันที่ ' + formatThaiFullDate(rec.start_date),
+    '👤 ' + formatEmpNameWithNick(rec.employee_id, rec.name) + ' • ลาป่วยวันที่ ' + formatThaiFullDate(rec.start_date),
     'ระบบปรับสถานะเป็นมีใบรับรองแพทย์เรียบร้อยแล้ว'
   ].join('\n');
 
@@ -178,7 +187,7 @@ function notifyApproverCancelled(empId, empName, typeLabel, dateLabel, reason) {
   const dTxt = formatThaiFullDate(dateLabel);
   const msg = [
     '↩️ พนักงานยกเลิกคำขอ: ' + typeLabel,
-    '👤 ' + (empName || ('รหัส ' + empId)),
+    '👤 ' + formatEmpNameWithNick(empId, empName),
     '📅 วันที่: ' + dTxt,
     reason ? '💬 เหตุผล: ' + reason : '',
     'ระบบคืนสิทธิ์และคำนวณเวลาวันดังกล่าวใหม่เรียบร้อยแล้ว'
@@ -196,7 +205,7 @@ function notifyEmployeeAbsentReminder(empId, workDate, detailText) {
   const msg = [
     '⚠️ แจ้งเตือนตรวจสอบเวลาทำงาน',
     '',
-    '👤 ' + emp.name,
+    '👤 ' + formatEmpNameWithNick(empId, emp.name),
     '📅 วันที่ ' + dTxt,
     '📌 ' + (detailText || 'ไม่พบข้อมูลสแกนนิ้วและยังไม่มีใบลาในระบบ'),
     '',
