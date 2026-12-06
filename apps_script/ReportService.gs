@@ -797,21 +797,57 @@ function adminCorrectDaily(workDate, employeeId, firstIn, lastOut, adminNote, re
 
 function getMonthOverview(yearMonth) {
   const dailyRows = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows.filter(r => String(r.work_date).indexOf(yearMonth) === 0);
-  const leaves = repoReadAll(SHEETS.LEAVE).rows.filter(l => String(l.start_date).indexOf(yearMonth) === 0);
+  const allLeaveRows = repoReadAll(SHEETS.LEAVE).rows;
+  const leaves = allLeaveRows.filter(l => String(l.start_date).indexOf(yearMonth) === 0);
   const ots = repoReadAll(SHEETS.OT).rows.filter(o => String(o.ot_date).indexOf(yearMonth) === 0);
   const missed = repoReadAll(SHEETS.MISSED_SCAN).rows.filter(m => String(m.work_date).indexOf(yearMonth) === 0 && String(m.status) === 'OPEN');
+  const settings = repoGetSettings();
+  const workHoursDay = Number(settings.WORK_HOURS_PER_DAY || 8);
+  const workHoursMin = workHoursDay * 60;
 
   const empNickMap = {};
   repoGetEmployees().forEach(e => { empNickMap[String(e.employee_id)] = String(e.nickname || ''); });
   const dailyByEmpDate = {};
   dailyRows.forEach(r => { dailyByEmpDate[String(r.employee_id) + '|' + String(r.work_date)] = r; });
+
+  // จัดกลุ่มใบลาที่ยังไม่ถูกยกเลิก/ไม่อนุมัติ ตาม employee_id เพื่อตรวจสอบว่าวันที่ absent_min > 0 มีใบลาครอบคลุมแล้วหรือไม่
+  const activeLeavesByEmp = {};
+  allLeaveRows.forEach(l => {
+    const stUp = String(l.status || '').toUpperCase();
+    if (stUp === 'REJECTED' || stUp === 'CANCELLED') return;
+    const eid = String(l.employee_id);
+    (activeLeavesByEmp[eid] = activeLeavesByEmp[eid] || []).push(l);
+  });
+
   const exceptions = [];
 
   // 1. เคสจาก Attendance_Daily (ข้ามแถวที่กด "ตรวจแล้ว" RESOLVED)
   dailyRows.forEach(r => {
     if (String(r.status).toUpperCase() === 'RESOLVED') return;
     const flags = String(r.flags || '').split(',').filter(Boolean);
-    if (flags.length || Number(r.absent_min) > 0) {
+    const absMin = Number(r.absent_min) || 0;
+
+    let unexplainedAbsentMin = 0;
+    let hasAnyActiveLeave = false;
+    if (!flags.length && absMin > 0) {
+      const wd = String(r.work_date);
+      const dayLeaves = (activeLeavesByEmp[String(r.employee_id)] || []).filter(l =>
+        wd >= String(l.start_date) && wd <= String(l.end_date || l.start_date));
+      hasAnyActiveLeave = dayLeaves.length > 0;
+      let coveredMin = 0;
+      dayLeaves.forEach(l => {
+        const stUp = String(l.status || '').toUpperCase();
+        // ใบลาที่ไม่ได้สิทธิ์ (isUnpaidLeave) หรือใบลาพักร้อนรออนุมัติ (PENDING) ถูกคิดเป็น absent_min แต่พนักงานยื่นใบลาแล้ว
+        if (isUnpaidLeave(l) || stUp === 'PENDING') {
+          const h = String(l.duration_mode || 'FULL_DAY').toUpperCase() === 'FULL_DAY' ? workHoursDay : Number(l.hours || 0);
+          coveredMin += Math.round(h * 60);
+        }
+      });
+      coveredMin = Math.min(workHoursMin, coveredMin);
+      unexplainedAbsentMin = Math.max(0, absMin - coveredMin);
+    }
+
+    if (flags.length || unexplainedAbsentMin > 0) {
       const code = flags[0] || 'ABSENT';
       const labelMap = {
         ODD_SCAN: 'ลืมสแกนเข้าหรือออก',
@@ -822,6 +858,9 @@ function getMonthOverview(yearMonth) {
         LEAVE_SCAN_CONFLICT: 'มีทั้งใบลาเต็มวันและสแกนนิ้วในวันเดียวกัน',
         ABSENT: 'ไม่พบสแกนนิ้วและไม่มีใบลา'
       };
+      const absentDetail = hasAnyActiveLeave
+        ? 'ไม่พบสแกนนิ้วส่วนที่เหลือ (' + minutesToHhMm(unexplainedAbsentMin) + ' ชม.)'
+        : labelMap.ABSENT;
       exceptions.push({
         kind: 'DAILY',
         target_id: r.employee_id + '|' + r.work_date,
@@ -832,7 +871,7 @@ function getMonthOverview(yearMonth) {
         first_in: r.first_in,
         last_out: r.last_out,
         code: code,
-        detail: flags.map(f => labelMap[f] || f).join(' • ') || labelMap.ABSENT
+        detail: flags.map(f => labelMap[f] || f).join(' • ') || absentDetail
       });
     }
   });
