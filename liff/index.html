@@ -123,12 +123,14 @@
 
           <div class="row-2">
             <div class="field">
-              <label class="label" for="otStart">เริ่ม</label>
-              <input type="time" id="otStart" class="input" value="17:00" required />
+              <label class="label">เริ่ม (24 ชม.)</label>
+              <input type="hidden" id="otStart" value="17:00" />
+              <div class="time24" data-time-for="otStart"></div>
             </div>
             <div class="field">
-              <label class="label" for="otEnd">ถึง</label>
-              <input type="time" id="otEnd" class="input" value="19:00" required />
+              <label class="label">ถึง (24 ชม.)</label>
+              <input type="hidden" id="otEnd" value="19:00" />
+              <div class="time24" data-time-for="otEnd"></div>
             </div>
           </div>
 
@@ -151,12 +153,14 @@
             </div>
             <div class="row-2" style="margin-bottom:8px;">
               <div class="field" style="margin-bottom:0;">
-                <label class="label" for="otStart2">เริ่ม</label>
-                <input type="time" id="otStart2" class="input" value="06:00" />
+                <label class="label">เริ่ม (24 ชม.)</label>
+                <input type="hidden" id="otStart2" value="06:00" />
+                <div class="time24" data-time-for="otStart2"></div>
               </div>
               <div class="field" style="margin-bottom:0;">
-                <label class="label" for="otEnd2">ถึง</label>
-                <input type="time" id="otEnd2" class="input" value="08:00" />
+                <label class="label">ถึง (24 ชม.)</label>
+                <input type="hidden" id="otEnd2" value="08:00" />
+                <div class="time24" data-time-for="otEnd2"></div>
               </div>
             </div>
             <div class="quick" style="margin-bottom:0;">
@@ -200,12 +204,14 @@
           </div>
           <div class="row-2" id="msTimeRow">
             <div class="field hidden" id="msTimeInWrap">
-              <label class="label" for="msTimeIn">เวลาเข้าจริง</label>
-              <input type="time" id="msTimeIn" class="input" value="08:00" />
+              <label class="label">เวลาเข้าจริง (24 ชม.)</label>
+              <input type="hidden" id="msTimeIn" value="08:00" />
+              <div class="time24" data-time-for="msTimeIn"></div>
             </div>
             <div class="field" id="msTimeOutWrap">
-              <label class="label" for="msTimeOut">เวลาออกจริง</label>
-              <input type="time" id="msTimeOut" class="input" value="17:00" />
+              <label class="label">เวลาออกจริง (24 ชม.)</label>
+              <input type="hidden" id="msTimeOut" value="17:00" />
+              <div class="time24" data-time-for="msTimeOut"></div>
             </div>
           </div>
           <label style="display:flex; align-items:center; gap:9px; padding:10px 12px; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe; margin-bottom:10px; font-size:13.5px; color:#1e3a8a; cursor:pointer;">

@@ -206,6 +206,7 @@ function bindForm() {
   $('leaveFile').addEventListener('change', onFileChange);
   $('laterCertInput').addEventListener('change', onLaterCertSelected);
 
+  initTime24Pickers(document);
   ['otStart', 'otEnd', 'otStart2', 'otEnd2'].forEach(id => { if ($(id)) $(id).addEventListener('change', updateOtTotal); });
   document.querySelectorAll('input[name="histFilter"]').forEach(r => r.addEventListener('change', renderHistory));
   updateOtTotal();
@@ -555,11 +556,66 @@ function updateOtTotal() {
   }
 }
 
+function initTime24Pickers(root) {
+  (root || document).querySelectorAll('.time24[data-time-for]').forEach(box => {
+    const id = box.dataset.timeFor;
+    const inp = $(id);
+    if (!inp) return;
+    const val = String(inp.value || '00:00');
+    const [hh, mm] = val.split(':');
+    const curH = String(hh || '00').padStart(2, '0');
+    const curM = String(mm || '00').padStart(2, '0');
+
+    const hrs = [];
+    for (let h = 0; h < 24; h++) {
+      const hs = String(h).padStart(2, '0');
+      hrs.push(`<option value="${hs}"${hs === curH ? ' selected' : ''}>${hs}</option>`);
+    }
+    const minsList = [];
+    for (let m = 0; m < 60; m += 5) minsList.push(String(m).padStart(2, '0'));
+    if (!minsList.includes(curM)) {
+      minsList.push(curM);
+      minsList.sort();
+    }
+    const mins = minsList.map(ms => `<option value="${ms}"${ms === curM ? ' selected' : ''}>${ms}</option>`);
+
+    box.innerHTML = `<select aria-label="ชั่วโมง">${hrs.join('')}</select><span>:</span><select aria-label="นาที">${mins.join('')}</select>`;
+    const [selH, selM] = box.querySelectorAll('select');
+    const sync = () => {
+      inp.value = `${selH.value}:${selM.value}`;
+      inp.dispatchEvent(new Event('change'));
+    };
+    selH.addEventListener('change', sync);
+    selM.addEventListener('change', sync);
+  });
+}
+
+function setTime24Val(id, hhmm) {
+  const inp = $(id);
+  if (!inp) return;
+  inp.value = hhmm;
+  const box = document.querySelector(`.time24[data-time-for="${id}"]`);
+  if (box) {
+    const [hh, mm] = String(hhmm || '00:00').split(':');
+    const [selH, selM] = box.querySelectorAll('select');
+    if (selH) selH.value = String(hh || '00').padStart(2, '0');
+    if (selM) {
+      const mStr = String(mm || '00').padStart(2, '0');
+      if (![...selM.options].some(o => o.value === mStr)) {
+        const opt = document.createElement('option');
+        opt.value = mStr; opt.textContent = mStr;
+        selM.appendChild(opt);
+      }
+      selM.value = mStr;
+    }
+  }
+}
+
 function quickOt(hours) {
   const s = $('otStart').value || '17:00';
   const [h, m] = s.split(':').map(Number);
   const total = (h * 60 + m + hours * 60) % 1440;
-  $('otEnd').value = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  setTime24Val('otEnd', `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`);
   updateOtTotal();
 }
 
@@ -567,7 +623,7 @@ function quickOt2(hours) {
   const s = $('otStart2').value || '06:00';
   const [h, m] = s.split(':').map(Number);
   const total = (h * 60 + m + hours * 60) % 1440;
-  $('otEnd2').value = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  setTime24Val('otEnd2', `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`);
   updateOtTotal();
 }
 
@@ -1028,8 +1084,8 @@ function openApproveOtSheet(id, name, otDate, reqStart, reqEnd, scanIn, scanOut)
     <p>วันที่ ${esc(thaiDate(otDate))} (ปรับเวลาที่อนุมัติได้ก่อนยืนยัน)</p>
     <div class="summary" style="background:#eff6ff; color:#1e3a8a; margin-bottom:12px;">${scanInfo}</div>
     <div class="row-2">
-      <div class="field"><label class="label">เริ่ม OT</label><input id="liffOtStart" type="time" class="input" value="${esc(reqStart)}" /></div>
-      <div class="field"><label class="label">สิ้นสุด OT</label><input id="liffOtEnd" type="time" class="input" value="${esc(reqEnd)}" /></div>
+      <div class="field"><label class="label">เริ่ม OT (24 ชม.)</label><input type="hidden" id="liffOtStart" value="${esc(reqStart)}" /><div class="time24" data-time-for="liffOtStart"></div></div>
+      <div class="field"><label class="label">สิ้นสุด OT (24 ชม.)</label><input type="hidden" id="liffOtEnd" value="${esc(reqEnd)}" /><div class="time24" data-time-for="liffOtEnd"></div></div>
     </div>
     <label style="display:flex; gap:8px; align-items:flex-start; font-size:13.5px; margin-bottom:8px; cursor:pointer;">
       <input type="checkbox" id="liffOtOffsite" style="margin-top:3px; width:18px; height:18px;" />
@@ -1040,6 +1096,7 @@ function openApproveOtSheet(id, name, otDate, reqStart, reqEnd, scanIn, scanOut)
       <button class="btn btn-approve" id="liffOtOk">✓ ยืนยันอนุมัติ</button>
     </div>
   </div></div>`;
+  initTime24Pickers(root);
   $('liffOtCancel').onclick = () => { root.innerHTML = ''; };
   $('liffOtOk').onclick = async () => {
     const btn = $('liffOtOk');
