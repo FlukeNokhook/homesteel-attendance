@@ -1592,7 +1592,7 @@
 
     const EXC_LABELS = {
       ABSENT: 'ไม่พบการสแกนนิ้ว',
-      ODD_SCAN: 'ลืมสแกนเข้า/ออก',
+      ODD_SCAN: 'ไม่ได้สแกนเข้า/ออก',
       SHORT_WORK: 'ทำงานน้อยผิดปกติ',
       EARLY_LEAVE: 'ออกก่อนเวลา / ไม่ครบ 8 ชม.',
       OT_CAPPED: 'OT ไม่ครบเวลา',
@@ -1602,7 +1602,8 @@
       PERSONAL_UNDER_8H_UNPAID: 'ลากิจแจ้ง < 8 ชม.',
       PENDING_VACATION: 'ลาพักร้อนรออนุมัติ',
       PENDING_OT: 'OT รออนุมัติ',
-      MISSED_SCAN: 'แจ้งลืมสแกน',
+      MISSED_SCAN: 'แจ้งไม่ได้สแกน',
+      MISSED_SCAN_REPORT: 'แจ้งไม่ได้สแกน (รออนุมัติ)',
       CONSECUTIVE_LEAVE_3PLUS: 'หยุดต่อเนื่อง 3+ วัน'
     };
     let OVERVIEW_DATA = null;
@@ -1649,12 +1650,13 @@
             <td class="mono">${esc(shortDate(r.work_date))}</td>
             <td><b>${esc(r.name)}${r.nickname && r.nickname !== r.name ? ` (${esc(r.nickname)})` : ''}</b> <span class="card-sub">#${esc(r.employee_id)}</span></td>
             <td class="mono">${esc(r.first_in || '-')} / ${esc(r.last_out || '-')}</td>
-            <td><span class="pill pill-amber">${esc(EXC_LABELS[r.code] || r.code)}</span></td>
+            <td><span class="pill ${r.kind === 'MISSED_SCAN' ? 'pill-blue' : 'pill-amber'}">${esc(EXC_LABELS[r.code] || r.code)}</span></td>
             <td class="note">${esc(r.detail)}</td>
             <td style="white-space:nowrap;">
+              ${r.kind === 'MISSED_SCAN' ? `<button class="btn btn-soft-green btn-sm" onclick="approveMissedScan('${esc(r.target_id)}','${esc(r.proposed_in || '')}','${esc(r.proposed_out || '')}',${r.is_offsite ? 'true' : 'false'})">✅ อนุมัติเลย</button>` : ''}
               ${(r.code === 'ABSENT' || r.code === 'ODD_SCAN') ? `<button class="btn btn-soft-blue btn-sm" onclick="sendSingleAbsentLine('${esc(r.employee_id)}','${esc(r.work_date)}','${esc(r.name)}','${esc(r.code)}','${esc(r.detail)}')">📩 แจ้ง LINE</button>` : ''}
-              ${(r.kind === 'DAILY' || r.kind === 'MISSED_SCAN') ? `<button class="btn btn-soft-blue btn-sm" onclick="openCorrectModal('${esc(r.work_date)}','${esc(r.employee_id)}','${esc(r.name)}','${esc(r.first_in)}','${esc(r.last_out)}')">✏️ แก้เวลา</button>` : ''}
-              ${(r.code !== 'PENDING_VACATION' && r.code !== 'PENDING_OT') ? `<button class="btn btn-soft-green btn-sm" onclick="resolveExc('${esc(r.kind)}','${esc(r.target_id)}','${esc(r.work_date)}','${esc(r.employee_id)}')">✓ ตรวจแล้ว</button>` : ''}
+              ${(r.kind === 'DAILY' || r.kind === 'MISSED_SCAN') ? `<button class="btn btn-soft-blue btn-sm" onclick="openCorrectModal('${esc(r.work_date)}','${esc(r.employee_id)}','${esc(r.name)}','${esc(r.kind === 'MISSED_SCAN' ? (r.proposed_in || r.first_in) : r.first_in)}','${esc(r.kind === 'MISSED_SCAN' ? (r.proposed_out || r.last_out) : r.last_out)}','${esc(r.clean_reason || '')}')">✏️ แก้เวลา</button>` : ''}
+              ${(r.code !== 'PENDING_VACATION' && r.code !== 'PENDING_OT' && r.kind !== 'MISSED_SCAN') ? `<button class="btn btn-soft-green btn-sm" onclick="resolveExc('${esc(r.kind)}','${esc(r.target_id)}','${esc(r.work_date)}','${esc(r.employee_id)}')">✓ ตรวจแล้ว</button>` : ''}
               <button class="btn btn-ghost btn-sm" onclick="openPerson('${esc(r.employee_id)}')">ดูรายคน</button>
             </td>
           </tr>`).join('')}</tbody></table></div>`;

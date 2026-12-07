@@ -810,6 +810,12 @@ function getMonthOverview(yearMonth) {
   const dailyByEmpDate = {};
   dailyRows.forEach(r => { dailyByEmpDate[String(r.employee_id) + '|' + String(r.work_date)] = r; });
 
+  // พนักงานที่ส่งแจ้ง "ไม่ได้สแกนนิ้ว" (OPEN) เข้ามาแล้ว -> ยุบรวมเหลือแถวเดียวในภาพรวม ไม่ต้องแสดงซ้ำกับ ODD_SCAN/ABSENT
+  const openMissedKeySet = {};
+  missed.forEach(m => {
+    openMissedKeySet[String(m.employee_id) + '|' + String(m.work_date)] = true;
+  });
+
   // จัดกลุ่มใบลาที่ยังไม่ถูกยกเลิก/ไม่อนุมัติ ตาม employee_id เพื่อตรวจสอบว่าวันที่ absent_min > 0 มีใบลาครอบคลุมแล้วหรือไม่
   const activeLeavesByEmp = {};
   allLeaveRows.forEach(l => {
@@ -824,8 +830,13 @@ function getMonthOverview(yearMonth) {
   // 1. เคสจาก Attendance_Daily (ข้ามแถวที่กด "ตรวจแล้ว" RESOLVED)
   dailyRows.forEach(r => {
     if (String(r.status).toUpperCase() === 'RESOLVED') return;
+    const empDateKey = String(r.employee_id) + '|' + String(r.work_date);
     const flags = String(r.flags || '').split(',').filter(Boolean);
     const absMin = Number(r.absent_min) || 0;
+
+    // หากพนักงานส่งคำขอ "แจ้งไม่ได้สแกน" (OPEN) ของวันนั้นแล้ว และเป็นเคสสแกนไม่ครบ/ขาด/ออกก่อน -> ให้แสดงเป็นแถวแจ้งไม่ได้สแกนแถวเดียว
+    const isScanIssueOnly = (!flags.length && absMin > 0) || flags.every(f => ['ODD_SCAN', 'ABSENT', 'EARLY_LEAVE', 'SHORT_WORK'].indexOf(f) !== -1);
+    if (openMissedKeySet[empDateKey] && isScanIssueOnly) return;
 
     let unexplainedAbsentMin = 0;
     let hasAnyActiveLeave = false;
@@ -850,7 +861,7 @@ function getMonthOverview(yearMonth) {
     if (flags.length || unexplainedAbsentMin > 0) {
       const code = flags[0] || 'ABSENT';
       const labelMap = {
-        ODD_SCAN: 'ลืมสแกนเข้าหรือออก',
+        ODD_SCAN: 'ไม่ได้สแกนเข้าหรือออก',
         SHORT_WORK: 'ชั่วโมงทำงานน้อยผิดปกติ',
         EARLY_LEAVE: 'ออกก่อนเวลา / ทำงานไม่ครบ 8 ชม.',
         OT_CAPPED: 'โอทีสแกนจริงน้อยกว่าที่อนุมัติ',
@@ -876,9 +887,29 @@ function getMonthOverview(yearMonth) {
     }
   });
 
-  // 2. เคสแจ้งลืมสแกนนิ้วจากพนักงาน (Missed_Scan)
+  // 2. เคสแจ้งไม่ได้สแกนนิ้วจากพนักงาน (Missed_Scan)
   missed.forEach(m => {
     const dRow = dailyByEmpDate[String(m.employee_id) + '|' + String(m.work_date)];
+    const curIn = (dRow && dRow.first_in) || '';
+    const curOut = (dRow && dRow.last_out) || '';
+    const scanType = String(m.scan_type || 'IN').toUpperCase();
+    const scanLabel = scanType === 'IN' ? 'เข้างาน' : scanType === 'OUT' ? 'ออกงาน' : 'เข้า-ออก';
+    const rawApprox = String(m.approx_time || '').trim();
+    const reasonStr = String(m.reason || '');
+    const isOffsite = reasonStr.indexOf('[นอกสถานที่]') !== -1 || reasonStr.indexOf('นอกสถานที่') !== -1 || reasonStr.indexOf('ต่างจังหวัด') !== -1;
+    const cleanReason = reasonStr.replace(/\[นอกสถานที่\]\s*/g, '').trim();
+    let propIn = curIn, propOut = curOut;
+    if (scanType === 'BOTH') {
+      const parts = rawApprox.split('-');
+      propIn = (parts[0] || '08:00').trim();
+      propOut = (parts[1] || '17:00').trim();
+    } else if (scanType === 'OUT') {
+      propIn = curIn;
+      propOut = rawApprox || '17:00';
+    } else {
+      propIn = rawApprox || '08:00';
+      propOut = curOut;
+    }
     exceptions.push({
       kind: 'MISSED_SCAN',
       target_id: m.report_id,
@@ -886,10 +917,14 @@ function getMonthOverview(yearMonth) {
       employee_id: m.employee_id,
       name: m.name,
       nickname: empNickMap[String(m.employee_id)] || '',
-      first_in: (dRow && dRow.first_in) || '',
-      last_out: (dRow && dRow.last_out) || '',
+      first_in: curIn,
+      last_out: curOut,
+      proposed_in: propIn,
+      proposed_out: propOut,
+      is_offsite: isOffsite,
+      clean_reason: (isOffsite ? '[นอกสถานที่] ' : '') + (cleanReason || ('ไม่ได้สแกน' + scanLabel)),
       code: 'MISSED_SCAN_REPORT',
-      detail: 'พนักงานแจ้งลืมสแกน (' + m.scan_type + (m.approx_time ? ' ประมาณ ' + m.approx_time : '') + '): ' + m.reason
+      detail: 'แจ้งไม่ได้สแกน' + scanLabel + (rawApprox ? ' (' + rawApprox + ')' : '') + ': ' + (cleanReason || '-')
     });
   });
 
