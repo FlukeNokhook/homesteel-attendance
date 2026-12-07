@@ -189,17 +189,17 @@
 
       <!-- ===== Tab: Missed Scan ===== -->
       <section id="tab-attendance" class="tab hidden">
-        <div class="section-title">แจ้งลืมสแกนนิ้ว</div>
+        <div class="section-title">แจ้งไม่ได้สแกนนิ้ว</div>
         <form id="missedForm" class="card" onsubmit="submitMissedScan(event)">
-          <div style="font-weight:700; margin-bottom:10px;">🔔 แจ้งลืมสแกนนิ้ว</div>
-          <label class="label">ลืมสแกนช่วงไหน</label>
+          <div style="font-weight:700; margin-bottom:10px;">🔔 แจ้งไม่ได้สแกนนิ้ว</div>
+          <label class="label">ไม่ได้สแกนช่วงไหน</label>
           <div class="segmented" style="margin-bottom:10px;">
             <label><input type="radio" name="msType" value="OUT" checked onchange="onMsTypeChange()"><span>ออกงาน</span></label>
             <label><input type="radio" name="msType" value="IN" onchange="onMsTypeChange()"><span>เข้างาน</span></label>
             <label><input type="radio" name="msType" value="BOTH" onchange="onMsTypeChange()"><span>ทั้งคู่</span></label>
           </div>
           <div class="field">
-            <label class="label" for="msDate">วันที่ลืมสแกน</label>
+            <label class="label" for="msDate">วันที่ไม่ได้สแกน</label>
             <input type="date" id="msDate" class="input" required />
           </div>
           <div class="row-2" id="msTimeRow">
@@ -220,12 +220,12 @@
           </label>
           <div class="field">
             <label class="label" for="msReason">เหตุผล</label>
-            <input type="text" id="msReason" class="input" placeholder="เช่น ลืมสแกนตอนเลิกงาน, ออกส่งของหน้างาน" required />
+            <input type="text" id="msReason" class="input" placeholder="เช่น ไม่ได้สแกนตอนเลิกงาน, ออกส่งของหน้างาน" required />
           </div>
-          <button type="submit" id="btnSubmitMs" class="btn btn-primary btn-block">ส่งแจ้งลืมสแกนนิ้ว</button>
+          <button type="submit" id="btnSubmitMs" class="btn btn-primary btn-block">ส่งแจ้งไม่ได้สแกนนิ้ว</button>
         </form>
 
-        <div class="group-label">รายการแจ้งลืมสแกนล่าสุดของฉัน</div>
+        <div class="group-label">รายการแจ้งไม่ได้สแกนล่าสุดของฉัน</div>
         <div id="myMissedList"></div>
       </section>
 
@@ -277,7 +277,7 @@
           <path d="M12 7v5l3 2"/>
         </svg>
       </span>
-      <span>ลืมสแกน</span>
+      <span>ไม่ได้สแกน</span>
     </button>
     <button data-tab="history">
       <span class="nav-ico" aria-hidden="true">

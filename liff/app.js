@@ -709,7 +709,7 @@ async function submitMissedScan(e) {
   e.preventDefault();
   const btn = $('btnSubmitMs');
   btn.disabled = true;
-  setLoading(true, 'กำลังแจ้งลืมสแกนนิ้ว...');
+  setLoading(true, 'กำลังแจ้งไม่ได้สแกนนิ้ว...');
   try {
     const scanType = radioVal('msType');
     const timeIn = $('msTimeIn') ? $('msTimeIn').value : '08:00';
@@ -731,7 +731,7 @@ async function submitMissedScan(e) {
     setLoading(false);
     toast(err.message, true);
   }
-  finally { btn.disabled = false; btn.textContent = 'ส่งแจ้งลืมสแกนนิ้ว'; }
+  finally { btn.disabled = false; btn.textContent = 'ส่งแจ้งไม่ได้สแกนนิ้ว'; }
 }
 
 function renderAttendance() {
@@ -739,7 +739,7 @@ function renderAttendance() {
   const missed = (DATA.attendance && DATA.attendance.missedScans) || [];
   if ($('myMissedList')) {
     const ST_MS = { OPEN: ['รอตรวจสอบ', 'PENDING'], RESOLVED: ['อนุมัติแล้ว', 'APPROVED'], REJECTED: ['ไม่อนุมัติ', 'REJECTED'] };
-    const TYPE_MS = { IN: 'ลืมสแกนเข้า', OUT: 'ลืมสแกนออก', BOTH: 'ลืมสแกนเข้า-ออก' };
+    const TYPE_MS = { IN: 'ไม่ได้สแกนเข้า', OUT: 'ไม่ได้สแกนออก', BOTH: 'ไม่ได้สแกนเข้า-ออก' };
     $('myMissedList').innerHTML = missed.length ? missed.slice(0, 10).map(m => {
       const [stTxt, stCls] = ST_MS[String(m.status || 'OPEN').toUpperCase()] || [m.status, 'PENDING'];
       const tTxt = TYPE_MS[String(m.scan_type || 'IN').toUpperCase()] || m.scan_type;
@@ -750,7 +750,7 @@ function renderAttendance() {
           <div class="item-meta">${m.approx_time ? `เวลา: <b>${esc(m.approx_time)}</b> • ` : ''}${esc(m.reason || '-')}</div>
         </div>
       </div>`;
-    }).join('') : '<div class="empty"><i>🔔</i>ยังไม่มีรายการแจ้งลืมสแกน</div>';
+    }).join('') : '<div class="empty"><i>🔔</i>ยังไม่มีรายการแจ้งไม่ได้สแกน</div>';
   }
 }
 
