@@ -2650,6 +2650,12 @@
           (Number(e.deduct_forbid_absent) || 0) + (Number(e.deduct_late) || 0) + (Number(e.sso) || 0) + (Number(e.tax) || 0)
         );
         const active = idx === PAYROLL_SELECTED_IDX ? 'active' : '';
+        const fi = e.forbid_info;
+        const curForbid = Math.abs(Number(e.deduct_forbid_absent) || 0);
+        const hasForbidShort = fi && fi.shortfall > 0 && curForbid <= (fi.posDeduction + 0.01) && !FORBID_DISMISSED[e.code];
+        const forbidBadge = hasForbidShort
+          ? `<div style="margin-top:4px;"><span class="pill pill-amber" style="font-size:10.5px; padding:1px 6px;">⚠️ ตำแหน่งไม่พอหักวันห้ามหยุด (ขาด ${fmtBaht(fi.shortfall)})</span></div>`
+          : '';
         return `<div class="pay-item ${active}" onclick="selectPayrollEmp(${idx})">
           <div class="pay-item-name">${idx + 1}. ${esc(e.name)}${e.nickname && e.nickname !== e.name ? ` <span class="card-sub">(${esc(e.nickname)})</span>` : ''}</div>
           <div class="pay-item-net">${fmtBaht(e.net_pay)} ฿</div>
@@ -2657,7 +2663,7 @@
             <div class="pay-item-b-row"><span>ฐานเงินเดือน</span><span>${fmtBaht(e.base_salary)}</span></div>
             <div class="pay-item-b-row"><span>Earning (+)</span><span class="b-plus">+${fmtBaht(extraEarn)}</span></div>
             <div class="pay-item-b-row"><span>Deduction (-)</span><span class="b-minus">-${fmtBaht(totalDed)}</span></div>
-          </div>
+          </div>${forbidBadge}
         </div>`;
       }).join('');
     }
@@ -2746,6 +2752,7 @@
               <label>หักขาดวันห้ามหยุด</label>
               <input id="piForbid" type="number" step="0.01" min="0" value="${absNum(e.deduct_forbid_absent)}" oninput="updatePayrollLive()" />
             </div>
+            ${buildForbidShortfallBox(e)}
             <div class="pay-field"><label class="card-sub">หักเงินมาทำงานสาย (อัตโนมัติ)</label><div id="piLateAuto" class="pay-auto-val">${fmtBaht(absNum(e.deduct_late))}</div></div>
             <div class="pay-field">
               <label>หักค่าเสียหายจากการทำงาน</label>
@@ -2789,6 +2796,59 @@
         </div>`;
       updatePayrollLive();
       prefetchPayrollTimesheet(e);
+    }
+
+    const FORBID_DISMISSED = {};
+
+    function buildForbidShortfallBox(e) {
+      const fi = e.forbid_info;
+      if (!fi || !fi.targetPenalty || fi.shortfall <= 0) return '';
+      const curForbid = Math.abs(Number(e.deduct_forbid_absent) || 0);
+      const otAvail = Math.max(0, Number(e.ot_baht) || 0);
+      const otAdd = Math.round(Math.min(fi.shortfall, otAvail) * 100) / 100;
+      if (curForbid > fi.posDeduction + 0.01) {
+        return `<div style="margin:4px 0 8px; padding:7px 10px; border-radius:8px; background:#eff6ff; border:1px solid #bfdbfe; font-size:11.5px; color:#1e3a8a;">
+          ✓ ปรับหักวันห้ามหยุดเพิ่มแล้ว <b>${fmtBaht(curForbid)}</b> / เป้าหมาย ${fmtBaht(fi.targetPenalty)} บ. (หักจากค่าตำแหน่งได้ ${fmtBaht(fi.posDeduction)} บ.)
+        </div>`;
+      }
+      if (FORBID_DISMISSED[e.code]) return '';
+      return `<div style="margin:4px 0 9px; padding:9px 11px; border-radius:9px; background:#fffbeb; border:1px solid #fcd34d; font-size:12px; color:#92400e;">
+        <div style="font-weight:700; margin-bottom:4px;">⚠️ ค่าประจำตำแหน่งไม่พอหักวันห้ามหยุด (${fi.daysCount} วัน)</div>
+        <div style="line-height:1.45; margin-bottom:7px;">
+          ยอดตามกฎ: <b>${fmtBaht(fi.targetPenalty)}</b> บ. • หักจากค่าตำแหน่งได้ <b>${fmtBaht(fi.posDeduction)}</b> บ. • <b style="color:#b91c1c;">ยังขาด ${fmtBaht(fi.shortfall)} บ.</b>
+        </div>
+        <div style="display:flex; gap:5px; flex-wrap:wrap;">
+          ${otAdd > 0
+            ? `<button type="button" class="btn btn-soft-blue btn-sm" style="font-size:11.5px; padding:4px 9px;" onclick="applyForbidChoice('ot')">➕ หักเพิ่มจาก OT (+${fmtBaht(otAdd)} บ.)</button>`
+            : `<button type="button" class="btn btn-ghost btn-sm" style="font-size:11.5px; padding:4px 9px; opacity:.55;" disabled>ไม่มี OT ให้หัก</button>`}
+          <button type="button" class="btn btn-soft-red btn-sm" style="font-size:11.5px; padding:4px 9px;" onclick="applyForbidChoice('salary')">➕ หักเพิ่มจากฐานเงินเดือน (+${fmtBaht(fi.shortfall)} บ.)</button>
+          <button type="button" class="btn btn-ghost btn-sm" style="font-size:11.5px; padding:4px 9px;" onclick="applyForbidChoice('skip')">✓ ไม่หักเพิ่ม</button>
+        </div>
+      </div>`;
+    }
+
+    function applyForbidChoice(mode) {
+      const emps = PAYROLL_CACHE.employees || [];
+      const e = emps[PAYROLL_SELECTED_IDX];
+      if (!e || !e.forbid_info) return;
+      const fi = e.forbid_info;
+      if (mode === 'skip') {
+        FORBID_DISMISSED[e.code] = true;
+        renderPayrollListOnly();
+        renderPayrollDetail();
+        toast('คงยอดหักตามค่าประจำตำแหน่งที่มี (ไม่หักเพิ่ม)', 'info');
+        return;
+      }
+      let newForbid = fi.posDeduction;
+      if (mode === 'ot') {
+        const otAvail = Math.max(0, Number(e.ot_baht) || 0);
+        newForbid = Math.round((fi.posDeduction + Math.min(fi.shortfall, otAvail)) * 100) / 100;
+      } else if (mode === 'salary') {
+        newForbid = fi.targetPenalty;
+      }
+      if ($('piForbid')) $('piForbid').value = newForbid;
+      updatePayrollLive();
+      savePayrollInline(false);
     }
 
     function updatePayrollLive() {

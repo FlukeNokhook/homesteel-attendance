@@ -306,24 +306,7 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
       const pvdCol = calcSheet.getRange(2, 21, lastRow - 1, 1).getValues();       // U: % PVD
 
       // เก็บวันที่ลาป่วยแบบมีใบรับรองแพทย์ (SICK_WITH_CERT) ต่อพนักงาน (ยกเว้นไม่ถือว่าผิดกฎลาต่อเนื่อง)
-      const certSickByCode = {};
-      repoReadAll(SHEETS.LEAVE).rows.forEach(lv => {
-        if (String(lv.leave_type || '') !== 'ลาป่วย' || String(lv.sub_type || '') !== 'SICK_WITH_CERT') return;
-        const stLv = String(lv.status || '').toUpperCase();
-        if (stLv === 'REJECTED' || stLv === 'CANCELLED' || stLv === 'ACKNOWLEDGED_UNPAID') return;
-        const eRec = repoFindEmployeeById(lv.employee_id);
-        const ck = normEmpCode((eRec && (eRec.code || eRec.employee_id)) || lv.employee_id);
-        if (!ck) return;
-        if (!certSickByCode[ck]) certSickByCode[ck] = new Set();
-        const sd = new Date(String(lv.start_date) + 'T00:00:00+07:00');
-        const ed = new Date(String(lv.end_date || lv.start_date) + 'T00:00:00+07:00');
-        let g = 0;
-        while (sd <= ed && g < 60) {
-          certSickByCode[ck].add(Utilities.formatDate(sd, TIMEZONE, 'yyyy-MM-dd'));
-          sd.setDate(sd.getDate() + 1);
-          g++;
-        }
-      });
+      const certSickByCode = getCertifiedSickDatesByCode();
       const uniformCol = calcSheet.getRange(2, 23, lastRow - 1, 1).getValues();   // W: หักชุดยูนิฟอร์ม
       const otherDedCol = calcSheet.getRange(2, 26, lastRow - 1, 1).getValues();  // Z: เงินหักอื่นๆ (ลืมสแกน)
       const forbidCol = calcSheet.getRange(2, 27, lastRow - 1, 1).getValues();    // AA: หักขาดวันห้ามหยุด
@@ -396,10 +379,11 @@ function syncTimeClockToPayrollSheet(yearMonth, actor) {
         const missedPenalty = st.missingScanCount > 0 ? -(st.missingScanCount * 10) : 0;
         otherDedCol[i][0] = missedPenalty;
 
-        // 3) ตรวจกฎลา/หยุดต่อเนื่อง (วันทำงานติดกัน >= 3 วัน หรือ รวมวันหยุดติดกัน >= 4 วัน; ยกเว้นลาป่วยมีใบรับรองแพทย์)
-        // หากฝ่าฝืน -> หักค่าประจำตำแหน่งทั้งก้อน (ถ้าไม่มีค่าประจำตำแหน่ง = ไม่หักเพิ่ม)
+        // 3) ตรวจกฎลา/หยุดต่อเนื่อง (นับเฉพาะเต็มวัน >= 8 ชม.: วันทำงานติดกัน >= 24 ชม. หรือ รวมวันหยุด >= 32 ชม. และมีวันลา >= 16 ชม.; ยกเว้นลาป่วยมีใบรับรองแพทย์/ลาอบรม)
+        // หักจากค่าประจำตำแหน่งตามจริงเท่านั้น (ไม่หักทั้งก้อนและไม่ไล่หักเงินอื่นอัตโนมัติ)
+        const baseSal = Number(baseSalaryCol[i][0]) || 0;
         const posAllowance = Number(posAllowCol[i][0]) || 0;
-        const forbid = computeForbidAbsentDeduction(st.days, posAllowance, certSickByCode[code]);
+        const forbid = computeForbidAbsentDeduction(st.days, baseSal, posAllowance, certSickByCode[code]);
         forbidCol[i][0] = forbid.deductAmount;
 
         monthlyLogs.push({
@@ -475,17 +459,21 @@ function getPayrollDashboardData(yearMonth) {
     if (k) empProfileByCode[k] = e;
   });
 
-  // รวมชั่วโมงลาที่ได้สิทธิ์ของแต่ละคนในเดือนที่เลือกจาก Attendance_Daily
+  // รวมชั่วโมงลาที่ได้สิทธิ์ และเก็บรายวันของแต่ละคนในเดือนที่เลือกจาก Attendance_Daily
   const leaveHrsByCode = {};
+  const dailyRowsByCode = {};
   const ym = String(yearMonth || '').trim() || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
   if (/^\d{4}-\d{2}$/.test(ym)) {
     repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
       .filter(r => String(r.work_date || '').indexOf(ym) === 0)
       .forEach(r => {
         const k = normEmpCode(r.code || r.employee_id);
-        if (k) leaveHrsByCode[k] = round2((leaveHrsByCode[k] || 0) + Number(r.leave_hours || 0));
+        if (!k) return;
+        leaveHrsByCode[k] = round2((leaveHrsByCode[k] || 0) + Number(r.leave_hours || 0));
+        (dailyRowsByCode[k] = dailyRowsByCode[k] || []).push(r);
       });
   }
+  const certSickByCode = getCertifiedSickDatesByCode();
 
   // รวมยอดเงินสะสมกองทุนสำรองเลี้ยงชีพ (ส่วนพนักงานสะสม) จาก PVD_Ledger ตั้งแต่เริ่มจนถึงเดือนที่เลือก
   const pvdEmpAccumByCode = {};
@@ -561,6 +549,9 @@ function getPayrollDashboardData(yearMonth) {
       const ytdIncome = round2((ytdIncomeByCode[normK] || 0) + (ytdHasCurMonthSet.has(normK) ? 0 : curYtdInc));
       const ytdTax = round2((ytdTaxByCode[normK] || 0) + (ytdHasCurMonthSet.has(normK) ? 0 : curYtdTax));
       const ytdSso = round2((ytdSsoByCode[normK] || 0) + (ytdHasCurMonthSet.has(normK) ? 0 : curYtdSso));
+      const baseSalVal = numVal(row[5]);
+      const posAllowVal = numVal(row[16]);
+      const forbidInfo = computeForbidAbsentDeduction(dailyRowsByCode[normK] || [], baseSalVal, posAllowVal, certSickByCode[normK]);
       employees.push({
         rowIndex: r + 1,
         code: code, name: name, nickname: nickname, position: String(row[3] || ''),
@@ -569,15 +560,16 @@ function getPayrollDashboardData(yearMonth) {
         email: String(prof.email || ''),
         pvd_join_date: repoNormalizeDate(prof.pvd_join_date || ''),
         hire_date: dateFmt(row[4]), hire_date_iso: repoNormalizeDate(prof.hire_date || row[4]),
-        base_salary: numVal(row[5]),
+        base_salary: baseSalVal,
         work_days: numVal(row[6]), work_hours: numVal(row[7]), leave_hours: leaveHrsByCode[normK] || 0, ot15_hours: numVal(row[8]), late_min: numVal(row[9]), absent_hours: numVal(row[10]),
         ot_baht: numVal(row[11]), commission: numVal(row[12]), measurement: numVal(row[13]), frame_bonus: numVal(row[14]),
-        diligence: numVal(row[15]), position_allowance: numVal(row[16]), phone_allowance: numVal(row[17]),
+        diligence: numVal(row[15]), position_allowance: posAllowVal, phone_allowance: numVal(row[17]),
         deduct_absent: numVal(row[18]), deduct_late: numVal(row[19]),
         pvd_rate: (Number(row[20]) || 0) || ((Number(prof.pvd_rate) || 0) / 100),
         deduct_pvd: numVal(row[21]),
         deduct_uniform: numVal(row[22]), deduct_goods: numVal(row[23]), deduct_damage: numVal(row[24]),
         deduct_other: numVal(row[25]), deduct_forbid_absent: numVal(row[26]),
+        forbid_info: forbidInfo,
         gross_income: numVal(row[27]), sso: numVal(row[28]), tax: numVal(row[29]), net_pay: numVal(row[30]),
         uniform_accum: uniAccum,
         pvd_emp_accum: pvdEmpAccum,
@@ -1627,30 +1619,80 @@ function getPrevMonthDiligenceStreaks(yearMonth) {
   return map;
 }
 
+function getCertifiedSickDatesByCode() {
+  const certSickByCode = {};
+  repoReadAll(SHEETS.LEAVE).rows.forEach(lv => {
+    if (String(lv.leave_type || '') !== 'ลาป่วย' || String(lv.sub_type || '') !== 'SICK_WITH_CERT') return;
+    const stLv = String(lv.status || '').toUpperCase();
+    if (stLv === 'REJECTED' || stLv === 'CANCELLED' || stLv === 'ACKNOWLEDGED_UNPAID') return;
+    const eRec = repoFindEmployeeById(lv.employee_id);
+    const ck = normEmpCode((eRec && (eRec.code || eRec.employee_id)) || lv.employee_id);
+    if (!ck) return;
+    if (!certSickByCode[ck]) certSickByCode[ck] = new Set();
+    const sd = new Date(String(lv.start_date) + 'T00:00:00+07:00');
+    const ed = new Date(String(lv.end_date || lv.start_date) + 'T00:00:00+07:00');
+    let g = 0;
+    while (sd <= ed && g < 60) {
+      certSickByCode[ck].add(Utilities.formatDate(sd, TIMEZONE, 'yyyy-MM-dd'));
+      sd.setDate(sd.getDate() + 1);
+      g++;
+    }
+  });
+  return certSickByCode;
+}
+
 /**
- * ตรวจการฝ่าฝืนกฎลาหยุดต่อเนื่องตามกฎบริษัท (ต้องผ่านทั้ง 2 เงื่อนไข):
- * - ข้อ 1: ห้ามลา/ขาดวันทำงานติดต่อกันเกิน 2 วัน (ตั้งแต่ 3 วันทำงานขึ้นไป = ผิดกฎ)
- * - ข้อ 2: นับรวมวันลา/ขาด + วันอาทิตย์ + วันหยุดนักขัตฤกษ์ที่อยู่ติดกัน (ก่อน/ระหว่าง/หลัง) ต้องไม่เกิน 3 วัน (ตั้งแต่ 4 วันขึ้นไป = ผิดกฎ)
- * - ข้อยกเว้น: ลาป่วยที่มีใบรับรองแพทย์ตัวจริง (certifiedSickDates) ไม่นับเป็นวันฝ่าฝืน
- * - บทลงโทษ: หักเงินค่าประจำตำแหน่งทั้งก้อน (ถ้าไม่มีค่าประจำตำแหน่ง = ไม่หักเพิ่ม)
+ * ตรวจการฝ่าฝืนกฎลาหยุดต่อเนื่องตามกฎบริษัท (นับเฉพาะวันลา/ขาดเต็มวัน >= 8 ชม.):
+ * - ข้อ 1: วันทำงานลา/ขาดเต็มวันติดต่อกัน >= 24 ชม. (3 วันทำงานติดกันขึ้นไป)
+ * - ข้อ 2: รวมวันลา/ขาดเต็มวัน + (วันอาทิตย์/นักขัตฤกษ์ที่ติดกัน × 8 ชม.) >= 32 ชม. และมีวันลา/ขาดวันทำงาน >= 16 ชม.
+ * - ข้อยกเว้น: ลาป่วยมีใบรับรองแพทย์ (certifiedSickDates) และ ลาอบรม ไม่นับเป็นวันฝ่าฝืน
+ * - ยอดปรับตามจริง: วันที่ยังไม่เกินเกณฑ์ = 1 เท่า (ลาได้สิทธิ์=0, ขาดงาน=หัก1เท่าในขาดงานแล้ว)
+ *                  ตั้งแต่วันที่เกินเกณฑ์ = 3 เท่า/วัน (ลาได้สิทธิ์=+3เท่า, ขาดงาน=+2เท่าเพิ่มเติมจากขาดงาน 1 เท่า)
+ * - การหัก: หักจาก "ค่าประจำตำแหน่ง" ก่อนตามยอดจริง (ไม่หักทั้งก้อนและไม่ไปไล่หักเงินอื่นอัตโนมัติ)
+ *          หากค่าประจำตำแหน่งไม่พอ/เป็น 0 -> คืน shortfall เพื่อให้แอดมินเลือกหักจาก OT หรือ ฐานเงินเดือน
  */
-function computeForbidAbsentDeduction(empDailyRows, positionAllowance, certifiedSickDates) {
-  if (!empDailyRows || !empDailyRows.length) return { daysCount: 0, deductAmount: 0 };
+function computeForbidAbsentDeduction(empDailyRows, baseSalary, positionAllowance, certifiedSickDates) {
+  if (!empDailyRows || !empDailyRows.length) {
+    return { daysCount: 0, targetPenalty: 0, posDeduction: 0, deductAmount: 0, shortfall: 0 };
+  }
   const sorted = empDailyRows.slice().sort((a, b) => String(a.work_date).localeCompare(String(b.work_date)));
   const certSet = certifiedSickDates || new Set();
+  const dailyRate = round2((Number(baseSalary) || 0) / 30);
 
-  let workOffCount = 0;
-  let totalContiguous = 0;
+  let blockEvents = []; // { kind: 'WORK'|'OFF', absMin, leaveHrs }
+  let workHours = 0;
+  let totalContiguousHours = 0;
   let violatedDays = 0;
-  let violated = false;
+  let targetPenalty = 0;
 
   const flushBlock = () => {
-    if (workOffCount >= 3 || (workOffCount >= 1 && totalContiguous >= 4)) {
-      violated = true;
-      violatedDays += workOffCount;
+    const isViolated = (workHours >= 24) || (workHours >= 16 && totalContiguousHours >= 32);
+    if (isViolated && blockEvents.length) {
+      let cumWork = 0;
+      let cumTotal = 0;
+      let triggered = false;
+      blockEvents.forEach(ev => {
+        if (ev.kind === 'OFF') {
+          cumTotal += 8;
+          return;
+        }
+        cumWork += 8;
+        cumTotal += 8;
+        if (!triggered && (cumWork >= 24 || (cumWork >= 16 && cumTotal >= 32))) {
+          triggered = true;
+        }
+        if (triggered) {
+          violatedDays++;
+          // วันขาดงาน (absent_min >= 480) ถูกหัก 1 เท่าในช่องขาดงานแล้ว -> หักเพิ่มอีก 2 เท่าให้ครบ 3 เท่า
+          // วันลาที่ได้สิทธิ์ (ลาพักร้อน/ลากิจ/ป่วยมีสิทธิ์) ไม่ถูกหักในช่องขาดงาน -> หักเต็ม 3 เท่า
+          const mult = ev.absMin >= 480 ? 2 : 3;
+          targetPenalty = round2(targetPenalty + round2(dailyRate * mult));
+        }
+      });
     }
-    workOffCount = 0;
-    totalContiguous = 0;
+    blockEvents = [];
+    workHours = 0;
+    totalContiguousHours = 0;
   };
 
   sorted.forEach(r => {
@@ -1661,21 +1703,22 @@ function computeForbidAbsentDeduction(empDailyRows, positionAllowance, certified
       return;
     }
     if (st === 'OFF') {
-      // วันอาทิตย์/นักขัตฤกษ์ นับรวมช่วงหยุดต่อเนื่อง (ข้อ 2) แต่ไม่นับเป็นวันทำงานที่ลา (ข้อ 1)
-      totalContiguous++;
+      totalContiguousHours += 8;
+      blockEvents.push({ kind: 'OFF' });
       return;
     }
     if (certSet.has(wd)) {
-      // ยกเว้นกรณีเจ็บป่วยมีใบรับรองแพทย์ตัวจริง -> ปิดช่วงเดิม ไม่นับเป็นวันฝ่าฝืน
       flushBlock();
       return;
     }
     const absMin = Number(r.absent_min || 0);
     const leaveHrs = Number(r.leave_hours || 0);
-    const isDayOff = (absMin >= 240) || (leaveHrs >= 4); // หยุด/ลา/ขาดอย่างน้อยครึ่งวันขึ้นไป
-    if (isDayOff) {
-      workOffCount++;
-      totalContiguous++;
+    const totalOffMin = absMin + Math.round(leaveHrs * 60);
+    const isFullDayOff = (absMin >= 480) || (leaveHrs >= 8) || (totalOffMin >= 480);
+    if (isFullDayOff) {
+      workHours += 8;
+      totalContiguousHours += 8;
+      blockEvents.push({ kind: 'WORK', absMin: absMin, leaveHrs: leaveHrs });
     } else {
       flushBlock();
     }
@@ -1683,8 +1726,16 @@ function computeForbidAbsentDeduction(empDailyRows, positionAllowance, certified
   flushBlock();
 
   const posAmt = Math.max(0, Number(positionAllowance) || 0);
-  const deductAmount = (violated && posAmt > 0) ? -round2(posAmt) : 0;
-  return { daysCount: violatedDays, deductAmount: deductAmount };
+  const posDeduction = round2(Math.min(targetPenalty, posAmt));
+  const shortfall = round2(Math.max(0, targetPenalty - posDeduction));
+  const deductAmount = posDeduction > 0 ? -posDeduction : 0;
+  return {
+    daysCount: violatedDays,
+    targetPenalty: targetPenalty,
+    posDeduction: posDeduction,
+    deductAmount: deductAmount,
+    shortfall: shortfall
+  };
 }
 
 function upsertPayrollMonthlyLogs(yearMonth, logs) {

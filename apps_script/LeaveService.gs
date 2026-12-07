@@ -59,8 +59,15 @@ function checkConsecutiveLeaves(employeeId, startDate, endDate, allLeaves, curre
     return false;
   };
 
+  // นับเฉพาะวันลาเต็มวัน (>= 8 ชม.) เพื่อไม่ให้การลาแค่ 2-4 ชม. แล้วมาทำงานถูกนับเป็นวันหยุดต่อเนื่อง
+  const isFullDayLeave = l => {
+    if (!l) return false;
+    if (String(l.duration_mode || '').toUpperCase() === 'FULL_DAY') return true;
+    return (Number(l.hours) || 0) >= 8;
+  };
+
   const addLeaveToMap = l => {
-    if (isExemptLeave(l)) return;
+    if (isExemptLeave(l) || !isFullDayLeave(l)) return;
     const d = new Date(String(l.start_date) + 'T00:00:00+07:00');
     const e = new Date(String(l.end_date || l.start_date) + 'T00:00:00+07:00');
     let guard = 0;
@@ -75,8 +82,8 @@ function checkConsecutiveLeaves(employeeId, startDate, endDate, allLeaves, curre
     }
   };
 
-  // ถ้าใบลาปัจจุบันได้รับการยกเว้น (เช่น ป่วยมีใบรับรองแพทย์ / ลาอบรม) -> ไม่ถือว่าฝ่าฝืน
-  if (currentLeaveObj && isExemptLeave(currentLeaveObj)) {
+  // ถ้าใบลาปัจจุบันได้รับการยกเว้น หรือเป็นลาครึ่งวัน/รายชั่วโมง (< 8 ชม.) -> ไม่ถือว่าฝ่าฝืนกฎลาต่อเนื่อง
+  if (currentLeaveObj && (isExemptLeave(currentLeaveObj) || !isFullDayLeave(currentLeaveObj))) {
     return { consecutiveDays: 0, workLeaveDays: 0, isAlert: false, summaryText: '' };
   }
 
@@ -128,18 +135,20 @@ function checkConsecutiveLeaves(employeeId, startDate, endDate, allLeaves, curre
   }
 
   const totalDays = timeline.length;
-  const violatesWork = workLeaveDays >= 3;
-  const violatesTotal = workLeaveDays >= 1 && totalDays >= 4;
+  const workLeaveHours = workLeaveDays * 8;
+  const totalContiguousHours = totalDays * 8;
+  const violatesWork = workLeaveHours >= 24;
+  const violatesTotal = workLeaveHours >= 16 && totalContiguousHours >= 32;
   const isAlert = violatesWork || violatesTotal;
   const reasons = [];
-  if (violatesWork) reasons.push('ลาวันทำงานติดกัน ' + workLeaveDays + ' วัน (เกิน 2 วัน)');
-  if (violatesTotal) reasons.push('หยุดต่อเนื่องรวมวันหยุด ' + totalDays + ' วัน (เกิน 3 วัน)');
+  if (violatesWork) reasons.push('ลาเต็มวันติดต่อกัน ' + workLeaveHours + ' ชม. (' + workLeaveDays + ' วันทำงาน)');
+  if (violatesTotal) reasons.push('หยุดต่อเนื่องรวมวันหยุด ' + totalContiguousHours + ' ชม. (' + totalDays + ' วัน, ลา ' + workLeaveHours + ' ชม.)');
 
   return {
     consecutiveDays: totalDays,
     workLeaveDays: workLeaveDays,
     isAlert: isAlert,
-    summaryText: isAlert ? ('ฝ่าฝืนกฎลาต่อเนื่อง — ' + reasons.join(' และ ') + ': ' + timeline.join(' → ') + ' (มีผลหักค่าประจำตำแหน่ง)') : ''
+    summaryText: isAlert ? ('ฝ่าฝืนกฎลาต่อเนื่อง — ' + reasons.join(' และ ') + ': ' + timeline.join(' → ') + ' (มีผลหักวันห้ามหยุดตามจริง)') : ''
   };
 }
 
