@@ -122,7 +122,9 @@ function listPendingOTs() {
     .sort((a, b) => String(a.ot_date).localeCompare(String(b.ot_date)))
     .map(r => {
       const scan = getActualScanForDate(r.employee_id, r.ot_date);
+      const emp = repoFindEmployeeById(r.employee_id);
       return Object.assign({}, r, {
+        nickname: emp ? String(emp.nickname || '').trim() : '',
         actual_first_in: scan.first_in,
         actual_last_out: scan.last_out
       });

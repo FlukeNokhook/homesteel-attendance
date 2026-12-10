@@ -552,6 +552,8 @@ function listUnacknowledgedLeaves() {
  */
 function enrichLeaveForApprover(rec, allRows) {
   const out = Object.assign({}, rec);
+  const emp = repoFindEmployeeById(rec.employee_id);
+  out.nickname = emp ? String(emp.nickname || '').trim() : '';
   const consec = checkConsecutiveLeaves(rec.employee_id, rec.start_date, rec.end_date, allRows, null);
   out.consecutive_alert = consec.summaryText;
 

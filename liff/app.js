@@ -944,6 +944,12 @@ async function cancelMyRequest(kind, requestId, label) {
 }
 
 /* ================= Approvals & Acknowledge ================= */
+function empNameNick(item) {
+  const n = String((item && item.name) || '').trim();
+  const k = String((item && item.nickname) || '').trim();
+  return (k && k !== n) ? `${n} (${k})` : n;
+}
+
 function renderApprovals() {
   const vacs = DATA.pending_vacations || [];
   const ots = DATA.pending_ots || [];
@@ -961,11 +967,12 @@ function renderApprovals() {
   if (vacs.length) {
     html += `<div class="group-label">🌴 ลาพักร้อนรออนุมัติ (${vacs.length})</div>` + vacs.map(l => {
       const dText = l.end_date && l.end_date !== l.start_date ? `${thaiDate(l.start_date)} – ${thaiDate(l.end_date)}` : thaiDate(l.start_date);
+      const dispName = empNameNick(l);
       const vacBox = l.vacation_info
-        ? `<div style="margin-top:6px; padding:6px 10px; border-radius:8px; background:#dcfce7; color:#15803d; font-size:12.5px;">🌴 สิทธิ์ลาพักร้อนคงเหลือของ ${esc(l.name)}: <b>${l.vacation_info.remainingDays}/${l.vacation_info.limitDays} วัน</b></div>`
+        ? `<div style="margin-top:6px; padding:6px 10px; border-radius:8px; background:#dcfce7; color:#15803d; font-size:12.5px;">🌴 สิทธิ์ลาพักร้อนคงเหลือของ ${esc(dispName)}: <b>${l.vacation_info.remainingDays}/${l.vacation_info.limitDays} วัน</b></div>`
         : '';
       return `<div class="item"><div class="item-ico" style="background:var(--brand-soft)">🌴</div><div class="item-body">
-        <div class="item-title">${esc(l.name)} • ลาพักร้อน ${esc(leaveDur(l))}</div>
+        <div class="item-title">${esc(dispName)} • ลาพักร้อน ${esc(leaveDur(l))}</div>
         <div class="item-meta">📅 ${esc(dText)}<br>💬 ${esc(l.reason || '-')}</div>
         ${vacBox}
         ${l.consecutive_alert ? `<div style="margin-top:6px; padding:7px 10px; border-radius:8px; background:#fee2e2; color:#991b1b; font-size:12.5px; font-weight:600;">🚨 ${esc(l.consecutive_alert)}</div>` : ''}
@@ -982,13 +989,14 @@ function renderApprovals() {
       const scanBox = `<div style="margin-top:6px; padding:6px 9px; border-radius:8px; font-size:12.5px; background:${hasScan ? '#eff6ff' : '#fef3c7'}; color:${hasScan ? '#1e3a8a' : '#92400e'};">
         ${hasScan ? `🕒 สแกนจริง: เข้า <b>${esc(o.actual_first_in || '-')}</b> • ออก <b>${esc(o.actual_last_out || '-')}</b>` : '🕒 ยังไม่มีข้อมูลสแกนนิ้วของวันนี้'}
       </div>`;
+      const dispName = empNameNick(o);
       return `<div class="item"><div class="item-ico" style="background:var(--green-soft)">⏰</div><div class="item-body">
-        <div class="item-title">${esc(o.name)} • โอที ${esc(o.requested_hours)} ชม.</div>
+        <div class="item-title">${esc(dispName)} • โอที ${esc(o.requested_hours)} ชม.</div>
         <div class="item-meta">📅 ${esc(thaiDate(o.ot_date))} • ${esc(o.requested_start)}–${esc(o.requested_end)}<br>🔧 ${esc(o.job_reference || '-')}</div>
         ${scanBox}
         <div class="item-actions">
           <button class="btn btn-reject btn-sm" onclick="decideItem('OT','${esc(o.request_id)}',false)">ไม่อนุมัติ</button>
-          <button class="btn btn-approve btn-sm" onclick="openApproveOtSheet('${esc(o.request_id)}','${esc(o.name)}','${esc(o.ot_date)}','${esc(o.requested_start)}','${esc(o.requested_end)}','${esc(o.actual_first_in || '')}','${esc(o.actual_last_out || '')}')">✓ อนุมัติ / แก้เวลา</button>
+          <button class="btn btn-approve btn-sm" onclick="openApproveOtSheet('${esc(o.request_id)}','${esc(dispName)}','${esc(o.ot_date)}','${esc(o.requested_start)}','${esc(o.requested_end)}','${esc(o.actual_first_in || '')}','${esc(o.actual_last_out || '')}')">✓ อนุมัติ / แก้เวลา</button>
         </div>
       </div></div>`;
     }).join('');
@@ -1023,9 +1031,10 @@ function renderApprovals() {
         : `<div class="item-actions">
             <button class="btn btn-primary btn-sm" style="width:100%;" onclick="ackItem('${esc(l.request_id)}')">👍 รับทราบ</button>
           </div>`;
+      const dispName = empNameNick(l);
       const dText = l.end_date && l.end_date !== l.start_date ? `${thaiDate(l.start_date)} – ${thaiDate(l.end_date)}` : thaiDate(l.start_date);
       return `<div class="item"><div class="item-ico" style="background:var(--brand-soft)">${l.leave_type === 'ลาป่วย' ? '🤒' : l.leave_type === 'ลาอบรม' ? '🎓' : '📋'}</div><div class="item-body">
-        <div class="item-title">${esc(l.name)} • ${esc(l.leave_type)} ${esc(leaveDur(l))}</div>
+        <div class="item-title">${esc(dispName)} • ${esc(l.leave_type)} ${esc(leaveDur(l))}</div>
         <div class="item-meta">📅 ${esc(dText)}<br>💬 ${esc(l.reason || '-')}</div>
         ${sickBox}${personalWarnBox}${consecBox}${actionHtml}
       </div></div>`;
