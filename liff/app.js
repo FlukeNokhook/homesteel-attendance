@@ -528,6 +528,15 @@ async function onLaterCertSelected() {
 /* ================= OT Form ================= */
 let OT_SLOT2_OPEN = false;
 
+function fmtOtDur(hours) {
+  const mins = Math.round((Number(hours) || 0) * 60);
+  if (mins <= 0) return '0 นาที';
+  if (mins < 60) return `${mins} นาที`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? `${h} ชม. ${m} นาที` : `${h} ชม.`;
+}
+
 function calcSlotMins(s, e) {
   if (!s || !e) return 0;
   const [sh, sm] = s.split(':').map(Number), [eh, em] = e.split(':').map(Number);
@@ -828,7 +837,7 @@ function renderHistory() {
         }
         return `<br>📝 ${esc(l.leave_type)} (${esc(leaveDur(l))}) • ${esc(STATUS_TH[l.status] || l.status)}${warn}`;
       }).join('');
-      const otLines = dayOts.map(o => `<br>⏰ OT ${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)} • ${esc(STATUS_TH[o.status] || o.status)}${Number(r.ot_paid_hours) > 0 ? ` (ได้จริง ${r.ot_paid_hours} ชม.)` : ''}`).join('');
+      const otLines = dayOts.map(o => `<br>⏰ OT ${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)} • ${esc(STATUS_TH[o.status] || o.status)}${Number(r.ot_paid_hours) > 0 ? ` (ได้จริง ${esc(fmtOtDur(r.ot_paid_hours))})` : ''}`).join('');
       return `<div class="item"><div class="item-ico" style="background:var(--brand-soft)">🕒</div><div class="item-body">
         <div class="item-top"><div class="item-title">${esc(thaiDate(wd))}</div><span class="pill pill-${stCls}">${esc(stLabel)}</span></div>
         <div class="item-meta">${scanLine}${lvLines}${otLines}</div>
@@ -851,7 +860,7 @@ function renderHistory() {
         ? `<div class="item-actions"><button class="btn btn-soft-red btn-sm" onclick="cancelMyRequest('ot','${esc(x.request_id)}','โอทีวันที่ ${esc(thaiDate(x.ot_date))}')">↩️ ยกเลิกคำขอ</button></div>`
         : '';
       return `<div class="item"><div class="item-ico" style="background:var(--green-soft)">⏰</div><div class="item-body">
-        <div class="item-top"><div class="item-title">โอที ${esc(x.requested_hours)} ชม.</div><span class="pill pill-${statusClass(x.status)}">${esc(STATUS_TH[x.status] || x.status)}</span></div>
+        <div class="item-top"><div class="item-title">โอที ${esc(fmtOtDur(x.requested_hours))}</div><span class="pill pill-${statusClass(x.status)}">${esc(STATUS_TH[x.status] || x.status)}</span></div>
         <div class="item-meta">📅 ${esc(thaiDate(x.ot_date))} • ${esc(x.requested_start)}–${esc(x.requested_end)}<br>🔧 ${esc(x.job_reference || '-')}${x.reject_reason ? `<br>❗ ${esc(x.reject_reason)}` : ''}</div>
         ${cancelBtn}
       </div></div>`;
@@ -991,7 +1000,7 @@ function renderApprovals() {
       </div>`;
       const dispName = empNameNick(o);
       return `<div class="item"><div class="item-ico" style="background:var(--green-soft)">⏰</div><div class="item-body">
-        <div class="item-title">${esc(dispName)} • โอที ${esc(o.requested_hours)} ชม.</div>
+        <div class="item-title">${esc(dispName)} • โอที ${esc(fmtOtDur(o.requested_hours))}</div>
         <div class="item-meta">📅 ${esc(thaiDate(o.ot_date))} • ${esc(o.requested_start)}–${esc(o.requested_end)}<br>🔧 ${esc(o.job_reference || '-')}</div>
         ${scanBox}
         <div class="item-actions">

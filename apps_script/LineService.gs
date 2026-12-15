@@ -40,6 +40,15 @@ function formatLeaveDur(rec) {
   return rec.days + ' วัน';
 }
 
+function formatOtDur(hours) {
+  const mins = Math.round((Number(hours) || 0) * 60);
+  if (mins <= 0) return '0 นาที';
+  if (mins < 60) return mins + ' นาที';
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? (h + ' ชม. ' + m + ' นาที') : (h + ' ชม.');
+}
+
 function formatEmpNameWithNick(empId, fallbackName) {
   const emp = empId ? repoFindEmployeeById(empId) : null;
   const name = String((emp && emp.name) || fallbackName || '').trim();
@@ -111,7 +120,7 @@ function notifyApproverNewOT(rec, actualScan) {
     '⏰ มีคำขอทำโอทีรออนุมัติครับ',
     '',
     '👤 ' + formatEmpNameWithNick(rec.employee_id, rec.name),
-    '📅 ' + formatThaiFullDate(rec.ot_date) + ' • ' + rec.requested_start + '-' + rec.requested_end + ' (' + rec.requested_hours + ' ชม.)',
+    '📅 ' + formatThaiFullDate(rec.ot_date) + ' • ' + rec.requested_start + '-' + rec.requested_end + ' (' + formatOtDur(rec.requested_hours) + ')',
     '🔧 งาน: ' + (rec.job_reference || '-'),
     scanLine,
     rec.reason ? '💬 ' + rec.reason : '',

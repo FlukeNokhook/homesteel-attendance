@@ -179,7 +179,7 @@ function decideOT(requestId, isApproved, actorId, rejectReason, options) {
 
   notifyEmployeeDecision(
     target.employee_id,
-    'โอที (' + (isApproved ? appHours : target.requested_hours) + ' ชม.)',
+    'โอที (' + formatOtDur(isApproved ? appHours : target.requested_hours) + ')',
     target.ot_date,
     isApproved,
     updates.reject_reason

@@ -1075,6 +1075,14 @@
     }
     function hm(mins) { const m = Math.max(0, Math.round(Number(mins) || 0)); return m ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : '-'; }
     function num(v) { const n = Number(v) || 0; return n ? (Math.round(n * 100) / 100).toString() : '-'; }
+    function fmtOtDur(hours) {
+      const mins = Math.round((Number(hours) || 0) * 60);
+      if (mins <= 0) return '-';
+      if (mins < 60) return `${mins} นาที`;
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return m ? `${h} ชม. ${m} นาที` : `${h} ชม.`;
+    }
     function ymNow() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
     function ymLabel(ym) { const [y, m] = ym.split('-'); return `${MONTH_TH_FULL[+m - 1]} ${+y + 543}`; }
     function ymDashLabel(ym) { const [y, m] = ym.split('-'); return `${MONTH_EN[+m - 1]}/${y}`; }
@@ -1438,7 +1446,7 @@
         const ltLabel = c.leave_type || 'ลา';
         badges.push(`<span class="pill pill-blue" style="font-size:12.5px;">📝 ${esc(ltLabel)} ${c.leave_hours} ชม.</span>`);
       }
-      if (c.ot_paid_hours > 0) badges.push(`<span class="pill pill-green" style="font-size:12.5px;">💪 OT จ่าย ${c.ot_paid_hours} ชม.</span>`);
+      if (c.ot_paid_hours > 0) badges.push(`<span class="pill pill-green" style="font-size:12.5px;">💪 OT จ่าย ${fmtOtDur(c.ot_paid_hours)}</span>`);
       const kpiHtml = `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:10px;">
         <div style="font-size:14px;">🕒 เวลาเข้า–ออก: <b class="mono" style="font-size:15px;">${esc(c.first_in || '-')} – ${esc(c.last_out || '-')}</b></div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">${badges.join('')}</div>
@@ -1755,7 +1763,7 @@
         statCard('⏰', 'var(--red-soft)', 'มาสาย', s.lateCount, `ครั้ง (${s.totalLateMin} น.)`, "showPersonDetail('late')"),
         statCard('🚫', '#f1f5f9', 'ขาดงาน', (s.totalAbsentMin / 480).toFixed(1).replace('.0', ''), 'วัน', "showPersonDetail('absent')"),
         statCard('📝', 'var(--brand-soft)', 'ลา', s.totalLeaveHours, 'ชม.', "showPersonDetail('leave')"),
-        statCard('💪', 'var(--green-soft)', 'โอทีจ่ายจริง', s.totalOtPaid, `/ ${s.totalOtApproved} ชม.`, "showPersonDetail('ot')"),
+        statCard('💪', 'var(--green-soft)', 'โอทีจ่ายจริง', s.totalOtPaid > 0 ? fmtOtDur(s.totalOtPaid) : '0 นาที', s.totalOtApproved > 0 ? `/ ${fmtOtDur(s.totalOtApproved)}` : '', "showPersonDetail('ot')"),
         `<div class="stat clickable" onclick="showPersonDetail('diligence')"><div class="s-ico" style="background:${s.diligenceEligible ? 'var(--green-soft)' : 'var(--red-soft)'}">🏅</div><div class="s-label">เบี้ยขยัน</div>
           <div class="s-val" style="font-size:18px; color:${s.diligenceEligible ? 'var(--green)' : 'var(--red)'}">${s.diligenceEligible ? 'ผ่านเกณฑ์' : 'ไม่ผ่าน'}</div><div class="s-hint">คลิกดูรายละเอียด ›</div></div>`
       ].join('');
@@ -1791,7 +1799,7 @@
           const tr = (o.approved_start && o.approved_end) ? `${o.approved_start}–${o.approved_end}` : `${o.requested_start}–${o.requested_end}`;
           const hrs = o.approved_hours || o.requested_hours;
           const offTag = o.actual_start === 'OFFSITE_OVERRIDE' ? ' • จ่ายเต็มนอกสถานที่' : '';
-          ev.push(`<div style="color:#166534;">⏰ ขอ OT ${esc(tr)} (${esc(hrs)} ชม.) → <b>${esc(ST_TH[o.status] || o.status)}</b>${offTag}</div>`);
+          ev.push(`<div style="color:#166534;">⏰ ขอ OT ${esc(tr)} (${esc(fmtOtDur(hrs))}) → <b>${esc(ST_TH[o.status] || o.status)}</b>${offTag}</div>`);
         });
         (data.missedScans || []).filter(m => String(m.work_date) === wd).forEach(m => {
           ev.push(`<div style="color:#92400e;">🔔 แจ้งลืมสแกน (${esc(m.scan_type)}${m.approx_time ? ' ~' + esc(m.approx_time) : ''}): ${esc(m.reason)}</div>`);
@@ -1843,7 +1851,7 @@
             <td class="num">${hm(r.late_min)}</td>
             <td class="num">${absDisp}</td>
             <td class="num">${num(r.leave_hours)}</td>
-            <td class="num"><b>${num(r.ot_paid_hours)}</b></td>
+            <td class="num"><b>${r.ot_paid_hours > 0 ? esc(fmtOtDur(r.ot_paid_hours)) : '-'}</b></td>
             <td style="min-width:240px;">${buildDayEvents(r)}</td>
             <td>${isFutureDay ? '' : `<button class="btn btn-ghost btn-sm" onclick="openCorrectModal('${esc(r.work_date)}','${esc(r.employee_id)}','${esc(e.name)}','${esc(r.first_in)}','${esc(r.last_out)}','${esc(r.admin_note)}')">✏️ แก้ไข</button>`}</td>
           </tr>`;
@@ -1965,17 +1973,18 @@
             const dr = dailyMap[o.ot_date] || {};
             const tRange = (o.approved_start && o.approved_end) ? `${o.approved_start}–${o.approved_end}` : `${o.requested_start}–${o.requested_end}`;
             const offNote = o.actual_start === 'OFFSITE_OVERRIDE' ? '<div style="font-size:11px; color:var(--green);">จ่ายเต็มนอกสถานที่</div>' : '';
-            const paidVal = calcOtRowPaid(o, dr);
-            return `<tr>
+              const paidVal = calcOtRowPaid(o, dr);
+              const paidDisp = paidVal === '-' ? '-' : (paidVal > 0 ? fmtOtDur(paidVal) : '0 นาที');
+              return `<tr>
               <td class="mono">${esc(shortDate(o.ot_date))}</td>
               <td class="mono">${esc(tRange)}${offNote}</td>
               <td>${esc(o.job_reference || '-')}</td>
-              <td class="num">${esc(o.approved_hours || o.requested_hours)}</td>
-              <td class="num"><b>${esc(paidVal)}</b></td>
+              <td class="num">${esc(fmtOtDur(o.approved_hours || o.requested_hours))}</td>
+              <td class="num"><b>${esc(paidDisp)}</b></td>
               <td><span class="pill pill-gray">${esc(thStatus(o.status))}</span></td>
             </tr>`;
           }).join('')}</tbody></table></div>` : emptyState('⏰', 'ไม่มีรายการ OT ในเดือนนี้');
-        modal({ title: `รายละเอียดโอที • ${empName}`, body: `จ่ายจริงรวม ${d.summary.totalOtPaid} ชม. จากที่อนุมัติทั้งหมด ${d.summary.totalOtApproved} ชม.`, html: rows, wide: true, hideConfirm: true });
+        modal({ title: `รายละเอียดโอที • ${empName}`, body: `จ่ายจริงรวม ${d.summary.totalOtPaid > 0 ? fmtOtDur(d.summary.totalOtPaid) : '0 นาที'} จากที่อนุมัติทั้งหมด ${d.summary.totalOtApproved > 0 ? fmtOtDur(d.summary.totalOtApproved) : '0 นาที'}`, html: rows, wide: true, hideConfirm: true });
         return;
       }
       if (kind === 'leave') {
@@ -2137,7 +2146,7 @@
           </div>`
         : '';
       const timeRange = (o.approved_start && o.approved_end) ? `${o.approved_start}–${o.approved_end}` : `${o.requested_start}–${o.requested_end}`;
-      const hrsText = o.approved_hours ? `${o.approved_hours}` : `${o.requested_hours}`;
+      const hrsText = fmtOtDur(o.approved_hours || o.requested_hours);
       const stUp = String(o.status || '').toUpperCase();
       const stPillCls = stUp === 'CANCELLED' || stUp === 'REJECTED' ? 'pill-red' : (stUp === 'APPROVED' ? 'pill-green' : 'pill-gray');
       const canCancelOt = !canDecide && !STATE.locked && stUp !== 'REJECTED' && stUp !== 'CANCELLED';
@@ -2149,7 +2158,7 @@
       return `<div class="req">
         <div class="req-ico" style="background:var(--green-soft)">⏰</div>
         <div>
-          <div class="req-title">${esc(dispName)} • โอที ${esc(hrsText)} ชม. <span class="pill ${stPillCls}">${esc(thStatus(o.status))}</span>${o.actual_start === 'OFFSITE_OVERRIDE' ? ' <span class="pill pill-blue">งานนอกสถานที่</span>' : ''}</div>
+          <div class="req-title">${esc(dispName)} • โอที ${esc(hrsText)} <span class="pill ${stPillCls}">${esc(thStatus(o.status))}</span>${o.actual_start === 'OFFSITE_OVERRIDE' ? ' <span class="pill pill-blue">งานนอกสถานที่</span>' : ''}</div>
           <div class="req-meta"><span>📅 ${esc(shortDate(o.ot_date))} • ${esc(timeRange)}</span><span>🔧 ${esc(o.job_reference || '-')}</span>${o.reject_reason ? `<span style="color:var(--red);">❗ ${esc(o.reject_reason)}</span>` : ''}</div>
           ${scanHtml}
         </div>
@@ -3055,9 +3064,10 @@
               const dr = dailyMap[o.ot_date] || {};
               const offNote = o.actual_start === 'OFFSITE_OVERRIDE' ? '<div style="font-size:11px; color:var(--green);">จ่ายเต็มนอกสถานที่</div>' : '';
               const paidVal = calcOtRowPaid(o, dr);
-              return `<tr><td class="mono">${esc(shortDate(o.ot_date))}</td><td class="mono">${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)}${offNote}</td><td>${esc(o.job_reference || '-')}</td><td class="num">${esc(o.approved_hours || o.requested_hours)}</td><td class="num"><b>${esc(paidVal)}</b></td><td><span class="pill pill-gray">${esc(thStatus(o.status))}</span></td></tr>`;
+              const paidDisp = paidVal === '-' ? '-' : (paidVal > 0 ? fmtOtDur(paidVal) : '0 นาที');
+              return `<tr><td class="mono">${esc(shortDate(o.ot_date))}</td><td class="mono">${esc(o.approved_start || o.requested_start)}–${esc(o.approved_end || o.requested_end)}${offNote}</td><td>${esc(o.job_reference || '-')}</td><td class="num">${esc(fmtOtDur(o.approved_hours || o.requested_hours))}</td><td class="num"><b>${esc(paidDisp)}</b></td><td><span class="pill pill-gray">${esc(thStatus(o.status))}</span></td></tr>`;
             }).join('')}</tbody></table></div>` : emptyState('⏰', 'ไม่มีรายการ OT ในเดือนนี้');
-          modal({ title: `💪 รายละเอียดโอที • ${empName}`, body: `จ่ายจริงรวม ${s.totalOtPaid || 0} ชม. จากที่อนุมัติ ${s.totalOtApproved || 0} ชม.`, html: syncBanner + rows, wide: true, hideConfirm: true });
+          modal({ title: `💪 รายละเอียดโอที • ${empName}`, body: `จ่ายจริงรวม ${s.totalOtPaid > 0 ? fmtOtDur(s.totalOtPaid) : '0 นาที'} จากที่อนุมัติ ${s.totalOtApproved > 0 ? fmtOtDur(s.totalOtApproved) : '0 นาที'}`, html: syncBanner + rows, wide: true, hideConfirm: true });
           return;
         }
         if (kind === 'work') {

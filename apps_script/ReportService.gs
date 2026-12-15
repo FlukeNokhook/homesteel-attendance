@@ -987,7 +987,7 @@ function getMonthOverview(yearMonth) {
       first_in: (dRow && dRow.first_in) || '',
       last_out: (dRow && dRow.last_out) || '',
       code: 'PENDING_OT',
-      detail: 'คำขอโอที ' + o.requested_hours + ' ชม. รออนุมัติ (' + (o.job_reference || '-') + ')'
+      detail: 'คำขอโอที ' + formatOtDur(o.requested_hours) + ' รออนุมัติ (' + (o.job_reference || '-') + ')'
     });
   });
 
