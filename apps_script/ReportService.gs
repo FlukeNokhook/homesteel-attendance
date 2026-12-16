@@ -796,17 +796,25 @@ function adminCorrectDaily(workDate, employeeId, firstIn, lastOut, adminNote, re
 /* ================= Exception List & Individual Report ================= */
 
 function getMonthOverview(yearMonth) {
-  const dailyRows = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows.filter(r => String(r.work_date).indexOf(yearMonth) === 0);
+  const allEmployees = repoGetEmployees();
+  const activeEmpSet = {};
+  const empNickMap = {};
+  allEmployees.forEach(e => {
+    const eid = String(e.employee_id);
+    empNickMap[eid] = String(e.nickname || '');
+    if (isActiveEmp(e)) activeEmpSet[eid] = true;
+  });
+
+  const dailyRows = repoReadAll(SHEETS.ATTENDANCE_DAILY).rows
+    .filter(r => String(r.work_date).indexOf(yearMonth) === 0 && activeEmpSet[String(r.employee_id)]);
   const allLeaveRows = repoReadAll(SHEETS.LEAVE).rows;
-  const leaves = allLeaveRows.filter(l => String(l.start_date).indexOf(yearMonth) === 0);
-  const ots = repoReadAll(SHEETS.OT).rows.filter(o => String(o.ot_date).indexOf(yearMonth) === 0);
-  const missed = repoReadAll(SHEETS.MISSED_SCAN).rows.filter(m => String(m.work_date).indexOf(yearMonth) === 0 && String(m.status) === 'OPEN');
+  const leaves = allLeaveRows.filter(l => String(l.start_date).indexOf(yearMonth) === 0 && activeEmpSet[String(l.employee_id)]);
+  const ots = repoReadAll(SHEETS.OT).rows.filter(o => String(o.ot_date).indexOf(yearMonth) === 0 && activeEmpSet[String(o.employee_id)]);
+  const missed = repoReadAll(SHEETS.MISSED_SCAN).rows.filter(m => String(m.work_date).indexOf(yearMonth) === 0 && String(m.status) === 'OPEN' && activeEmpSet[String(m.employee_id)]);
   const settings = repoGetSettings();
   const workHoursDay = Number(settings.WORK_HOURS_PER_DAY || 8);
   const workHoursMin = workHoursDay * 60;
 
-  const empNickMap = {};
-  repoGetEmployees().forEach(e => { empNickMap[String(e.employee_id)] = String(e.nickname || ''); });
   const dailyByEmpDate = {};
   dailyRows.forEach(r => { dailyByEmpDate[String(r.employee_id) + '|' + String(r.work_date)] = r; });
 

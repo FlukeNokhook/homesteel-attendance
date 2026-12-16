@@ -1504,6 +1504,8 @@ function saveEmployeeAdmin(payload, actor) {
 
   const oldSkipScan = target ? (String(target.skip_scan || '').trim().toUpperCase() === 'TRUE') : false;
   const newSkipScan = !!payload.skip_scan;
+  const oldStatus = target ? String(target.status || 'ACTIVE').trim().toUpperCase() : 'ACTIVE';
+  const newStatus = rec.status;
 
   if (target) {
     repoUpdateRow(SHEETS.EMPLOYEES, target._rowIndex, rec);
@@ -1517,8 +1519,8 @@ function saveEmployeeAdmin(payload, actor) {
   }
   repoClearCache();
 
-  // หากมีการเปิด/ปิดตัวเลือก "ไม่ต้องสแกนนิ้ว" -> คำนวณเวลาทำงานเดือนปัจจุบันให้ใหม่ทันที
-  if (oldSkipScan !== newSkipScan) {
+  // หากมีการเปิด/ปิดตัวเลือก "ไม่ต้องสแกนนิ้ว" หรือเปลี่ยนสถานะ ACTIVE/INACTIVE -> คำนวณเวลาทำงานเดือนปัจจุบันให้ใหม่ทันที
+  if (oldSkipScan !== newSkipScan || oldStatus !== newStatus) {
     try {
       recomputeDailyForMonth(todayStr().slice(0, 7));
     } catch (e) {
