@@ -130,8 +130,18 @@ function repoReadSheet(sheet) {
   return { sheet: sheet, headers: headers, rows: rows };
 }
 
+const _MEM_SHEET_CACHE = {};
+
+function repoInvalidateMemCache(sheetName) {
+  if (sheetName) delete _MEM_SHEET_CACHE[sheetName];
+  else Object.keys(_MEM_SHEET_CACHE).forEach(k => delete _MEM_SHEET_CACHE[k]);
+}
+
 function repoReadAll(sheetName) {
-  return repoReadSheet(repoGetMainDb().getSheetByName(sheetName));
+  if (_MEM_SHEET_CACHE[sheetName]) return _MEM_SHEET_CACHE[sheetName];
+  const res = repoReadSheet(repoGetMainDb().getSheetByName(sheetName));
+  _MEM_SHEET_CACHE[sheetName] = res;
+  return res;
 }
 
 function repoReadRawByYear(year) {
@@ -140,6 +150,7 @@ function repoReadRawByYear(year) {
 
 function repoWriteRowsAt(sheet, startRow, rows) {
   if (!rows || !rows.length) return;
+  repoInvalidateMemCache(sheet ? sheet.getName() : null);
   const needLastRow = startRow + rows.length - 1;
   if (needLastRow > sheet.getMaxRows()) {
     sheet.insertRowsAfter(sheet.getMaxRows(), needLastRow - sheet.getMaxRows());
@@ -188,6 +199,7 @@ function repoUpdateRow(sheetName, rowIndex, updates) {
     const range = sheet.getRange(rowIndex, 1, 1, lastCol);
     range.setNumberFormat('@');
     range.setValues([rowVals]);
+    repoInvalidateMemCache(sheetName);
   }
 }
 
@@ -196,6 +208,7 @@ function repoDeleteRow(sheetName, rowIndex) {
   const sheet = repoGetMainDb().getSheetByName(sheetName);
   if (!sheet) throw new Error('ไม่พบชีต ' + sheetName);
   sheet.deleteRow(rowIndex);
+  repoInvalidateMemCache(sheetName);
 }
 
 /* ================= Cache (Employees / Settings / Holidays) ================= */
@@ -212,6 +225,7 @@ function repoCacheGet(key, ttlSec, loader) {
 }
 
 function repoClearCache() {
+  repoInvalidateMemCache();
   try {
     CacheService.getScriptCache().removeAll(['cache_settings', 'cache_settings_v2', 'cache_settings_v3', 'cache_employees', 'cache_holidays', 'cache_holidays_map']);
   } catch (_) {}

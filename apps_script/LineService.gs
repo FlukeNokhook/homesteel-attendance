@@ -133,10 +133,10 @@ function notifyApproverNewOT(rec, actualScan) {
 function notifyApproverMissedScan(rec) {
   const scanLabel = rec.scan_type === 'IN' ? 'เข้างาน' : rec.scan_type === 'OUT' ? 'ออกงาน' : 'ทั้งเข้าและออก';
   const msg = [
-    '🔔 พนักงานแจ้งลืมสแกนนิ้ว (ส่งเข้า Exception List แล้ว)',
+    '🔔 พนักงานแจ้งไม่ได้สแกนนิ้ว (ส่งเข้า Exception List แล้ว)',
     '',
     '👤 ' + formatEmpNameWithNick(rec.employee_id, rec.name),
-    '📅 วันที่: ' + formatThaiFullDate(rec.work_date) + ' (ลืมสแกน' + scanLabel + ')',
+    '📅 วันที่: ' + formatThaiFullDate(rec.work_date) + ' (ไม่ได้สแกน' + scanLabel + ')',
     rec.approx_time ? '🕐 เวลาโดยประมาณ: ' + rec.approx_time : '',
     '💬 เหตุผล: ' + (rec.reason || '-')
   ].filter(Boolean).join('\n');
@@ -218,7 +218,7 @@ function notifyEmployeeAbsentReminder(empId, workDate, detailText) {
     '📅 วันที่ ' + dTxt,
     '📌 ' + (detailText || 'ไม่พบข้อมูลสแกนนิ้วและยังไม่มีใบลาในระบบ'),
     '',
-    'หากลางานหรือลืมสแกนนิ้ว รบกวนยื่นใบลาย้อนหลัง หรือแจ้งลืมสแกนนิ้วผ่าน LINE นะครับ',
+    'หากลางานหรือไม่ได้สแกนนิ้ว รบกวนยื่นใบลาย้อนหลัง หรือแจ้งไม่ได้สแกนนิ้วผ่าน LINE นะครับ',
     cfg.LIFF_URL ? '👉 เปิดระบบได้ที่: ' + cfg.LIFF_URL : ''
   ].filter(Boolean).join('\n');
   sendLinePush(emp.line_user_id, msg);

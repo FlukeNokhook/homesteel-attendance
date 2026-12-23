@@ -303,6 +303,9 @@
     .reason-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .reason-chip { border: 1px solid var(--border); background: #fff; color: var(--text-2); padding: 4px 11px; border-radius: 99px; font-size: 12px; cursor: pointer; font-weight: 600; }
     .reason-chip:hover { border-color: var(--brand); color: var(--brand); }
+    .admin-time24 { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 10px; background: #fff; padding: 5px 8px; }
+    .admin-time24 select { border: none; background: transparent; font: inherit; font-weight: 600; font-size: 14px; text-align: center; text-align-last: center; outline: none; width: 100%; cursor: pointer; }
+    .admin-time24 span { color: var(--muted); font-weight: 700; }
     .day-nav { display: inline-flex; align-items: center; gap: 4px; }
     .day-nav button { border: 1px solid var(--border); background: #fff; border-radius: 8px; width: 30px; height: 30px; cursor: pointer; font-size: 16px; line-height: 1; }
     .day-nav button:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
@@ -509,8 +512,11 @@
         <div id="personStats" class="stats stats-row-6"></div>
         <div class="card">
           <div class="card-head">
-            <h3 class="card-title">ตารางเวลารายวัน</h3>
-            <div class="card-sub">กด <b>แก้ไข</b> เพื่อปรับเวลาพร้อมบันทึก Audit Log (ไม่แตะข้อมูลดิบ)</div>
+            <div>
+              <h3 class="card-title">ตารางเวลารายวัน</h3>
+              <div class="card-sub">กด <b>แก้ไข</b> เพื่อปรับเวลาพร้อมบันทึก Audit Log (ไม่แตะข้อมูลดิบ)</div>
+            </div>
+            <button class="btn btn-soft-blue btn-sm" onclick="openAdminCreateLeaveModal($('empSelect').value, '')">➕ เพิ่มใบลา / ลาย้อนหลัง</button>
           </div>
           <div id="personTable"></div>
         </div>
@@ -522,6 +528,10 @@
 
       <!-- Tab: Pending & Acknowledge -->
       <section id="tab-pending" class="hidden">
+        <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 16px;">
+          <div style="font-size:13.5px; color:var(--text-2);">ต้องการลงใบลาย้อนหลัง หรืออนุมัติชั่วโมงลาให้พนักงานโดยตรง?</div>
+          <button class="btn btn-primary btn-sm" onclick="openAdminCreateLeaveModal('', '')">➕ เพิ่มใบลา / ลาย้อนหลังให้พนักงาน</button>
+        </div>
         <div class="card">
           <div class="card-head"><h3 class="card-title">🌴 ลาพักร้อนรออนุมัติ</h3><span id="pendVacCount" class="pill pill-amber">0 รายการ</span></div>
           <div id="pendingVacations" class="req-list"></div>
@@ -533,7 +543,7 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <h3 class="card-title">🔔 แจ้งลืมสแกนนิ้วรออนุมัติ</h3>
+              <h3 class="card-title">🔔 แจ้งไม่ได้สแกนนิ้วรออนุมัติ</h3>
               <div class="card-sub">กด <b>✅ อนุมัติ & แก้เวลาให้เลย</b> เพื่อให้ระบบอัปเดตเวลาเข้า–ออกและคำนวณชั่วโมงวันนั้นใหม่ให้อัตโนมัติ</div>
             </div>
             <span id="pendMissedCount" class="pill pill-amber">0 รายการ</span>
@@ -1106,6 +1116,7 @@
       adminAcknowledgeLeave: 'กำลังบันทึกรับทราบและแจ้ง LINE...',
       adminDecideSickLeave: 'กำลังบันทึกสิทธิ์ลาป่วยและแจ้ง LINE...',
       adminCancelLeave: 'กำลังยกเลิกใบลาและแจ้ง LINE...',
+      adminCreateLeave: 'กำลังบันทึกใบลาและคำนวณเวลาใหม่...',
       adminCancelOT: 'กำลังยกเลิกโอทีและแจ้ง LINE...',
       adminSendAbsentReminders: 'กำลังส่งข้อความแจ้งเตือนทาง LINE...',
       adminToggleAutoAbsentNotify: 'กำลังบันทึกการตั้งค่าแจ้งเตือน...',
@@ -1273,7 +1284,7 @@
         if (STATE.currentTab === 'person') loadPerson();
         if (STATE.currentTab === 'payroll') {
           loadPayroll();
-          loadBonuses();
+          if (!$('psub-frame').classList.contains('hidden') || !$('psub-measure').classList.contains('hidden')) loadBonuses();
           if (!$('psub-commission').classList.contains('hidden')) loadCommission();
           if (!$('psub-pvd').classList.contains('hidden')) {
             loadPvdTab(true);
@@ -1513,18 +1524,18 @@
         : `<div style="border-top:1px solid var(--border); padding-top:12px;">
             <div style="font-weight:700; font-size:13.5px; margin-bottom:8px;">✏️ แก้ไขเวลาของวันนี้</div>
             <div class="grid-2" style="margin-bottom:8px;">
-              <div class="field" style="margin-bottom:0;"><label>เวลาเข้า</label><input id="mcIn" class="input" type="time" value="${esc(c.first_in || '')}" /></div>
-              <div class="field" style="margin-bottom:0;"><label>เวลาออก</label><input id="mcOut" class="input" type="time" value="${esc(c.last_out || '')}" /></div>
+              <div class="field" style="margin-bottom:0;"><label>เวลาเข้า (24 ชม.)</label><input id="mcIn" type="hidden" value="${esc(c.first_in || '')}" /><div class="admin-time24" data-t24="mcIn"></div></div>
+              <div class="field" style="margin-bottom:0;"><label>เวลาออก (24 ชม.)</label><input id="mcOut" type="hidden" value="${esc(c.last_out || '')}" /><div class="admin-time24" data-t24="mcOut"></div></div>
             </div>
             <label style="display:flex; align-items:center; gap:8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:8px 10px; margin-bottom:10px; cursor:pointer; color:#1e3a8a; font-size:13px;">
               <input id="mcOffsite" type="checkbox" ${isOffsiteInit ? 'checked' : ''} style="width:16px; height:16px; accent-color:var(--brand);" />
-              <span><b>ทำงานนอกสถานที่ / ต่างจังหวัด</b> <span style="font-size:12px; color:#475569;">(ไม่หักค่าปรับลืมสแกน 10 บ.)</span></span>
+              <span><b>ทำงานนอกสถานที่ / ต่างจังหวัด</b> <span style="font-size:12px; color:#475569;">(ไม่หักค่าปรับไม่ได้สแกน 10 บ.)</span></span>
             </label>
             <div class="field" style="margin-bottom:0;">
               <label>เหตุผล / หมายเหตุ *</label>
               <input id="mcReason" class="input" value="${esc(cleanNote)}" placeholder="เลือกด้านล่าง หรือพิมพ์เอง (แสดงในตารางและบันทึก Audit Log)" />
               <div class="reason-chips">
-                ${['ไฟดับ', 'ลืมสแกนออก', 'ลืมสแกนเข้า', 'เครื่องสแกนมีปัญหา', 'ออกส่งของ/นอกสถานที่', 'แก้ตามหลักฐาน/แจ้งแล้ว'].map(t => `<button type="button" class="reason-chip" onclick="document.getElementById('mcReason').value='${t}'; document.getElementById('mcReason').focus();">${t}</button>`).join('')}
+                ${['ไฟดับ', 'ไม่ได้สแกนออก', 'ไม่ได้สแกนเข้า', 'เครื่องสแกนมีปัญหา', 'ออกส่งของ/นอกสถานที่', 'แก้ตามหลักฐาน/แจ้งแล้ว'].map(t => `<button type="button" class="reason-chip" onclick="document.getElementById('mcReason').value='${t}'; document.getElementById('mcReason').focus();">${t}</button>`).join('')}
               </div>
             </div>
           </div>`;
@@ -1544,16 +1555,22 @@
         </div>
         ${kpiHtml}${compareHtml}${evHtml}${editFormHtml}
         <div class="modal-actions" style="justify-content:space-between; margin-top:14px;">
-          <button class="btn btn-ghost btn-sm" data-act="person">👤 ดูรายคนทั้งเดือน</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-ghost btn-sm" data-act="person">👤 ดูรายคนทั้งเดือน</button>
+            ${STATE.locked ? '' : `<button class="btn btn-soft-blue btn-sm" data-act="addleave">📝 เพิ่มใบลาย้อนหลัง</button>`}
+          </div>
           <div style="display:flex; gap:8px;">
             <button class="btn btn-ghost" data-act="cancel">ปิด</button>
             ${STATE.locked ? '' : `<button class="btn btn-primary" data-act="ok">💾 บันทึกการแก้ไข</button>`}
           </div>
         </div>
       </div></div>`;
+      initAdminTime24(root);
       const close = () => { root.innerHTML = ''; };
       root.querySelector('[data-act="cancel"]').onclick = close;
       root.querySelector('[data-act="person"]').onclick = () => { close(); openPerson(r.employee_id); };
+      const addLvBtn = root.querySelector('[data-act="addleave"]');
+      if (addLvBtn) addLvBtn.onclick = () => { openAdminCreateLeaveModal(r.employee_id, c.date); };
       const prevBtn = root.querySelector('[data-act="prev"]');
       const nextBtn = root.querySelector('[data-act="next"]');
       if (prevBtn) prevBtn.onclick = () => openMatrixDayModal(rIdx, cIdx - 1);
@@ -2034,6 +2051,104 @@
       }
     }
 
+    function initAdminTime24(root) {
+      (root || document).querySelectorAll('.admin-time24[data-t24]').forEach(box => {
+        const id = box.dataset.t24;
+        const inp = $(id);
+        if (!inp) return;
+        const val = String(inp.value || '').trim();
+        const parts = val.match(/^(\d{1,2}):(\d{2})/);
+        const curH = parts ? String(parts[1]).padStart(2, '0') : '';
+        const curM = parts ? String(parts[2]).padStart(2, '0') : '';
+
+        const hOpts = ['<option value="">--</option>'];
+        for (let h = 0; h < 24; h++) {
+          const hs = String(h).padStart(2, '0');
+          hOpts.push(`<option value="${hs}"${hs === curH ? ' selected' : ''}>${hs}</option>`);
+        }
+        const mOpts = ['<option value="">--</option>'];
+        for (let m = 0; m < 60; m++) {
+          const ms = String(m).padStart(2, '0');
+          mOpts.push(`<option value="${ms}"${ms === curM ? ' selected' : ''}>${ms}</option>`);
+        }
+        box.innerHTML = `<select>${hOpts.join('')}</select><span>:</span><select>${mOpts.join('')}</select>`;
+        const [sH, sM] = box.querySelectorAll('select');
+        const sync = () => {
+          if (sH.value && !sM.value) sM.value = '00';
+          inp.value = (sH.value && sM.value) ? `${sH.value}:${sM.value}` : '';
+        };
+        sH.addEventListener('change', sync);
+        sM.addEventListener('change', sync);
+      });
+    }
+
+    function openAdminCreateLeaveModal(prefillEmpId, prefillDate) {
+      if (STATE.locked) { toast('งวดนี้ถูกล็อกแล้ว กรุณาปลดล็อกงวดก่อนครับ', 'error'); return; }
+      const emps = STATE.employees || [];
+      const empOpts = emps.map(e => {
+        const nick = e.nickname && e.nickname !== e.name ? ` (${e.nickname})` : '';
+        const sel = String(e.employee_id) === String(prefillEmpId || '') ? ' selected' : '';
+        return `<option value="${esc(e.employee_id)}"${sel}>${esc(e.code || e.employee_id)} - ${esc(e.name)}${esc(nick)}</option>`;
+      }).join('');
+      const defDate = prefillDate || `${$('monthPicker').value || ymNow()}-01`;
+      const root = $('modalRoot');
+      root.innerHTML = `<div class="modal-bg"><div class="modal">
+        <h3>📝 เพิ่มใบลา / ลาย้อนหลัง (อนุมัติชั่วโมงทำงาน)</h3>
+        <p>ใช้สำหรับลงใบลาให้พนักงานย้อนหลังหรือกรณีแอดมินอนุมัติสิทธิ์ให้โดยตรง ระบบจะคำนวณชั่วโมงทำงาน/ขาดงานวันนั้นใหม่ให้อัตโนมัติครับ</p>
+        <div class="field"><label>พนักงาน *</label><select id="alEmp" class="select">${empOpts}</select></div>
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div class="field" style="margin-bottom:0;"><label>ประเภทการลา</label>
+            <select id="alType" class="select">
+              <option value="ลาพักร้อน">🌴 ลาพักร้อน</option>
+              <option value="ลากิจ">💼 ลากิจ</option>
+              <option value="ลาป่วย">🤒 ลาป่วย (มีใบรับรองฯ)</option>
+              <option value="ลาอบรม">🎓 ลาอบรม</option>
+            </select>
+          </div>
+          <div class="field" style="margin-bottom:0;"><label>รูปแบบเวลา</label>
+            <select id="alMode" class="select" onchange="$('alHoursWrap').classList.toggle('hidden', this.value !== 'HOURS'); $('alEndWrap').classList.toggle('hidden', this.value === 'HOURS');">
+              <option value="FULL_DAY">เต็มวัน (8 ชม.)</option>
+              <option value="HOURS">รายชั่วโมง</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div class="field" style="margin-bottom:0;"><label>ตั้งแต่วันที่</label><input id="alStart" type="date" class="input" value="${esc(defDate)}" /></div>
+          <div class="field" id="alEndWrap" style="margin-bottom:0;"><label>ถึงวันที่</label><input id="alEnd" type="date" class="input" value="${esc(defDate)}" /></div>
+          <div class="field hidden" id="alHoursWrap" style="margin-bottom:0;"><label>จำนวนชั่วโมง (ชม.)</label><input id="alHours" type="number" step="0.5" min="0.5" max="8" class="input" value="4" /></div>
+        </div>
+        <label style="display:flex; gap:8px; align-items:center; padding:8px 10px; margin-bottom:10px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; cursor:pointer; color:#166534; font-size:13px;">
+          <input id="alGrant" type="checkbox" checked style="width:16px; height:16px; accent-color:var(--green);" />
+          <span><b>อนุมัติใช้สิทธิ์ลา (นับชั่วโมงทำงานปกติ ไม่หักขาดงาน)</b></span>
+        </label>
+        <div class="field" style="margin-bottom:0;"><label>เหตุผล / หมายเหตุ</label><input id="alReason" class="input" placeholder="เช่น แอดมินลงลาย้อนหลัง, ลาพักร้อนที่อนุมัติแล้ว" /></div>
+        <div class="modal-actions"><button class="btn btn-ghost" id="alCancel">ยกเลิก</button><button class="btn btn-primary" id="alSave">💾 บันทึกใบลาเลย</button></div>
+      </div></div>`;
+      $('alCancel').onclick = () => { root.innerHTML = ''; };
+      root.querySelector('.modal-bg').onclick = e => { if (e.target.classList.contains('modal-bg')) root.innerHTML = ''; };
+      $('alSave').onclick = async () => {
+        const mode = $('alMode').value;
+        const sd = $('alStart').value;
+        const ed = mode === 'HOURS' ? sd : ($('alEnd').value || sd);
+        if (!sd) { toast('กรุณาเลือกวันที่ครับ', 'error'); return; }
+        try {
+          await call('adminCreateLeave', {
+            employee_id: $('alEmp').value,
+            leave_type: $('alType').value,
+            start_date: sd,
+            end_date: ed,
+            duration_mode: mode,
+            hours: Number($('alHours').value) || 4,
+            grant_benefit: $('alGrant').checked,
+            reason: $('alReason').value.trim()
+          });
+          root.innerHTML = '';
+          toast('บันทึกใบลาและคำนวณชั่วโมงทำงานใหม่เรียบร้อยแล้ว', 'success');
+          loadInit();
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    }
+
     async function openCorrectModal(workDate, empId, empName, firstIn, lastOut, note) {
       if (STATE.locked) { toast('งวดนี้ถูกล็อกแล้ว กรุณาปลดล็อกงวดก่อนแก้ไขครับ', 'error'); return; }
       const rawNote = String(note || '');
@@ -2041,26 +2156,31 @@
       const cleanNote = rawNote.replace(/\[นอกสถานที่\]\s*/g, '').trim();
       const html = `
         <div class="grid-2" style="margin-bottom:8px;">
-          <div class="field" style="margin-bottom:0;"><label>เวลาเข้า</label><input id="cIn" type="time" class="input" value="${esc(firstIn || '')}" /></div>
-          <div class="field" style="margin-bottom:0;"><label>เวลาออก</label><input id="cOut" type="time" class="input" value="${esc(lastOut || '')}" /></div>
+          <div class="field" style="margin-bottom:0;"><label>เวลาเข้า (24 ชม.)</label><input id="cIn" type="hidden" value="${esc(firstIn || '')}" /><div class="admin-time24" data-t24="cIn"></div></div>
+          <div class="field" style="margin-bottom:0;"><label>เวลาออก (24 ชม.)</label><input id="cOut" type="hidden" value="${esc(lastOut || '')}" /><div class="admin-time24" data-t24="cOut"></div></div>
         </div>
         <label style="display:flex; gap:8px; align-items:center; padding:8px 10px; margin-bottom:10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; cursor:pointer; color:#1e3a8a; font-size:13px;">
           <input id="cOffsite" type="checkbox" ${isOffsiteInit ? 'checked' : ''} style="width:16px; height:16px; accent-color:var(--brand);" />
-          <span><b>ทำงานนอกสถานที่ / ต่างจังหวัด</b> <span style="font-size:12px; color:#475569;">(ไม่หักค่าปรับลืมสแกน 10 บ.)</span></span>
+          <span><b>ทำงานนอกสถานที่ / ต่างจังหวัด</b> <span style="font-size:12px; color:#475569;">(ไม่หักค่าปรับไม่ได้สแกน 10 บ.)</span></span>
         </label>
         <div class="field" style="margin-bottom:0;">
           <label>เหตุผล / หมายเหตุ *</label>
           <input id="cReason" class="input" value="${esc(cleanNote)}" placeholder="เลือกด้านล่าง หรือพิมพ์เอง (แสดงในตารางและบันทึก Audit Log)" />
           <div class="reason-chips">
-            ${['ไฟดับ', 'ลืมสแกนออก', 'ลืมสแกนเข้า', 'เครื่องสแกนมีปัญหา', 'ออกส่งของ/นอกสถานที่', 'แก้ตามหลักฐาน/แจ้งแล้ว'].map(t => `<button type="button" class="reason-chip" onclick="document.getElementById('cReason').value='${t}'; document.getElementById('cReason').focus();">${t}</button>`).join('')}
+            ${['ไฟดับ', 'ไม่ได้สแกนออก', 'ไม่ได้สแกนเข้า', 'เครื่องสแกนมีปัญหา', 'ออกส่งของ/นอกสถานที่', 'แก้ตามหลักฐาน/แจ้งแล้ว'].map(t => `<button type="button" class="reason-chip" onclick="document.getElementById('cReason').value='${t}'; document.getElementById('cReason').focus();">${t}</button>`).join('')}
           </div>
         </div>`;
       const root = $('modalRoot');
       root.innerHTML = `<div class="modal-bg"><div class="modal">
         <h3>แก้ไขเวลา • ${esc(empName)}</h3><p>วันที่ ${esc(shortDate(workDate))} (จะไม่แก้ไขข้อมูลสแกนดิบ)</p>${html}
-        <div class="modal-actions"><button class="btn btn-ghost" id="cCancel">ยกเลิก</button><button class="btn btn-primary" id="cSave">💾 บันทึกการแก้ไข</button></div>
+        <div class="modal-actions" style="justify-content:space-between;">
+          <button class="btn btn-soft-blue btn-sm" id="cAddLeave">📝 เพิ่มใบลาย้อนหลัง</button>
+          <div style="display:flex; gap:8px;"><button class="btn btn-ghost" id="cCancel">ยกเลิก</button><button class="btn btn-primary" id="cSave">💾 บันทึกการแก้ไข</button></div>
+        </div>
       </div></div>`;
+      initAdminTime24(root);
       $('cCancel').onclick = () => { root.innerHTML = ''; };
+      $('cAddLeave').onclick = () => { openAdminCreateLeaveModal(empId, workDate); };
       const submitOnEnter = e => { if (e.key === 'Enter') { e.preventDefault(); $('cSave').click(); } };
       ['cIn', 'cOut', 'cReason'].forEach(id => { const el = $(id); if (el) el.addEventListener('keydown', submitOnEnter); });
       $('cSave').onclick = async () => {
@@ -2476,7 +2596,7 @@
               row1.push(`<td style="background:${lc.bg}; font-weight:700;">${lc.code}</td>`);
               row2.push(`<td style="background:${lc.bg}; font-weight:700;">${lc.code}</td>`);
               row3.push(`<td style="background:#d9ead3;">${hrsDay > 0 ? roundNum(hrsDay) : 8}</td>`);
-              row4.push(`<td style="background:#ffffff;">${c.ot_paid_hours > 0 ? c.ot_paid_hours : (lc.code === 'อบรม' ? 'อบรม' : '')}</td>`);
+              row4.push(`<td style="background:#ffffff; mso-number-format:'0.##';">${c.ot_paid_hours > 0 ? c.ot_paid_hours : (lc.code === 'อบรม' ? 'อบรม' : '')}</td>`);
               return;
             }
 
@@ -2493,7 +2613,7 @@
             row1.push(`<td style="background:${inBg}; mso-number-format:'\\@';">${esc(c.first_in || '')}</td>`);
             row2.push(`<td style="background:${outBg}; mso-number-format:'\\@';">${esc(outTxt)}</td>`);
             row3.push(`<td style="background:#d9ead3;">${hrsDay > 0 ? roundNum(hrsDay) : ''}</td>`);
-            row4.push(`<td style="background:#ffffff; font-weight:${c.ot_paid_hours > 0 ? '700' : '400'};">${r4Txt}</td>`);
+            row4.push(`<td style="background:#ffffff; mso-number-format:'0.##'; font-weight:${c.ot_paid_hours > 0 ? '700' : '400'};">${r4Txt}</td>`);
           });
 
           const empLabel = r.nickname && r.nickname !== r.name
@@ -5709,9 +5829,9 @@
         _autoRefreshing = false;
       }
     }
-    setInterval(silentAutoRefresh, 60000);
+    setInterval(silentAutoRefresh, 300000);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && (Date.now() - _lastAutoRefreshAt) > 15000) {
+      if (!document.hidden && (Date.now() - _lastAutoRefreshAt) > 120000) {
         silentAutoRefresh();
       }
     });

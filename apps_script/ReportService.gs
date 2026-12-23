@@ -169,13 +169,13 @@ function approveMissedScanRequest(reportId, actor, overrideIn, overrideOut, isOf
     ? !!isOffsiteFlag
     : (reasonStr.indexOf('[นอกสถานที่]') !== -1 || reasonStr.indexOf('นอกสถานที่') !== -1 || reasonStr.indexOf('ต่างจังหวัด') !== -1);
   const cleanReason = reasonStr.replace(/\[นอกสถานที่\]\s*/g, '').trim();
-  const adminNote = (isOffsite ? '[นอกสถานที่] ' : '') + 'ลืมสแกน: ' + (cleanReason || (scanType === 'OUT' ? 'ลืมสแกนออก' : 'ลืมสแกนเข้า'));
+  const adminNote = (isOffsite ? '[นอกสถานที่] ' : '') + 'ไม่ได้สแกน: ' + (cleanReason || (scanType === 'OUT' ? 'ไม่ได้สแกนออก' : 'ไม่ได้สแกนเข้า'));
 
   // แก้เวลาใน Attendance_Daily อัตโนมัติ (ซึ่งจะคำนวณชั่วโมงใหม่ + ปิดสถานะ Missed_Scan เป็น RESOLVED + บันทึก Audit Log ครบ)
-  adminCorrectDaily(target.work_date, target.employee_id, newIn, newOut, adminNote, 'อนุมัติแจ้งลืมสแกน (' + reportId + ')', actor || 'ADMIN');
+  adminCorrectDaily(target.work_date, target.employee_id, newIn, newOut, adminNote, 'อนุมัติแจ้งไม่ได้สแกน (' + reportId + ')', actor || 'ADMIN');
 
   try {
-    const scanLabel = scanType === 'IN' ? 'แจ้งลืมสแกนเข้า' : scanType === 'OUT' ? 'แจ้งลืมสแกนออก' : 'แจ้งลืมสแกนเข้า-ออก';
+    const scanLabel = scanType === 'IN' ? 'แจ้งไม่ได้สแกนเข้า' : scanType === 'OUT' ? 'แจ้งไม่ได้สแกนออก' : 'แจ้งไม่ได้สแกนเข้า-ออก';
     notifyEmployeeDecision(target.employee_id, scanLabel + ' (' + (newIn || '-') + '–' + (newOut || '-') + ')', formatThaiFullDate(target.work_date), true, '');
   } catch (_) {}
 
@@ -835,9 +835,10 @@ function getMonthOverview(yearMonth) {
 
   const exceptions = [];
 
-  // 1. เคสจาก Attendance_Daily (ข้ามแถวที่กด "ตรวจแล้ว" RESOLVED)
+  // 1. เคสจาก Attendance_Daily (ข้ามแถวที่กด "ตรวจแล้ว" RESOLVED หรือแอดมินแก้เวลา/อนุมัติแจ้งไม่ได้สแกนแล้ว CORRECTED)
   dailyRows.forEach(r => {
-    if (String(r.status).toUpperCase() === 'RESOLVED') return;
+    const rSt = String(r.status).toUpperCase();
+    if (rSt === 'RESOLVED' || rSt === 'CORRECTED') return;
     const empDateKey = String(r.employee_id) + '|' + String(r.work_date);
     const flags = String(r.flags || '').split(',').filter(Boolean);
     const absMin = Number(r.absent_min) || 0;

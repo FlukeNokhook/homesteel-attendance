@@ -179,6 +179,11 @@ function adminCancelLeave(adminSecret, requestId, reason) {
   return withScriptLock(() => cancelLeaveRequest(requestId, 'ADMIN', reason, true));
 }
 
+function adminCreateLeave(adminSecret, payload) {
+  verifyAdminSecret(adminSecret);
+  return withScriptLock(() => createLeaveByAdmin(payload, 'ADMIN'));
+}
+
 function adminCancelOT(adminSecret, requestId, reason) {
   verifyAdminSecret(adminSecret);
   return withScriptLock(() => cancelOTRequest(requestId, 'ADMIN', reason, true));

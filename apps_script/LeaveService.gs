@@ -750,3 +750,80 @@ function listMonthProcessedLeaves(yearMonth) {
     })
     .sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
 }
+
+/**
+ * แอดมินเพิ่มใบลา / ลาย้อนหลังให้พนักงานโดยตรงจาก Dashboard (อนุมัติชั่วโมงทำงาน/ให้สิทธิ์ทันที)
+ */
+function createLeaveByAdmin(payload, actor) {
+  const empId = String(payload.employee_id || '').trim();
+  const emp = repoFindEmployeeById(empId);
+  if (!emp) throw new Error('ไม่พบข้อมูลพนักงานครับ');
+
+  const leaveType = String(payload.leave_type || '').trim();
+  if (LEAVE_TYPES.indexOf(leaveType) === -1) throw new Error('ประเภทการลาไม่ถูกต้องครับ');
+
+  const startDate = String(payload.start_date || '').trim();
+  const endDate = String(payload.end_date || startDate).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    throw new Error('รูปแบบวันที่ไม่ถูกต้องครับ');
+  }
+  if (endDate < startDate) throw new Error('วันที่สิ้นสุดต้องไม่น้อยกว่าวันที่เริ่มต้นครับ');
+  const periodId = repoAssertPeriodEditable(startDate);
+
+  const durationMode = String(payload.duration_mode || 'FULL_DAY').toUpperCase() === 'HOURS' ? 'HOURS' : 'FULL_DAY';
+  const workHrsDay = Number(repoGetSettings().WORK_HOURS_PER_DAY || 8);
+  const holidaySet = repoGetHolidaySet();
+
+  let hours = 0, days = 0;
+  if (durationMode === 'HOURS') {
+    if (startDate !== endDate) throw new Error('การลารายชั่วโมงต้องเป็นวันเดียวกันครับ');
+    hours = Math.max(0.5, Math.min(workHrsDay, Number(payload.hours || 4)));
+    days = Number((hours / workHrsDay).toFixed(2));
+  } else {
+    days = countWorkingDays(startDate, endDate, holidaySet);
+    if (days <= 0) throw new Error('ช่วงวันที่เลือกตรงกับวันหยุดทั้งหมด ไม่มีวันทำงานครับ');
+    hours = days * workHrsDay;
+  }
+
+  const grantBenefit = payload.grant_benefit !== false;
+  let status = 'ACKNOWLEDGED';
+  let subType = '';
+  if (leaveType === 'ลาพักร้อน') {
+    status = grantBenefit ? 'APPROVED' : 'REJECTED';
+  } else if (leaveType === 'ลาป่วย') {
+    status = grantBenefit ? 'ACKNOWLEDGED_PAID' : 'ACKNOWLEDGED_UNPAID';
+    subType = 'SICK_WITH_CERT';
+  } else if (leaveType === 'ลากิจ') {
+    status = grantBenefit ? 'ACKNOWLEDGED' : 'ACKNOWLEDGED_UNPAID';
+  }
+
+  const reason = String(payload.reason || '').trim() || 'แอดมินบันทึกใบลาย้อนหลัง';
+  const record = {
+    request_id: generateId('LV'),
+    employee_id: emp.employee_id,
+    name: emp.name,
+    leave_type: leaveType,
+    sub_type: subType,
+    start_date: startDate,
+    end_date: endDate,
+    duration_mode: durationMode,
+    hours: hours,
+    days: days,
+    reason: reason,
+    notice_type: 'ADMIN_BACKDATED',
+    urgent_reason: '',
+    attachment_file_id: '',
+    status: status,
+    flags: '',
+    approver_id: actor || 'ADMIN',
+    approved_at: nowStr(),
+    reject_reason: '',
+    submitted_at: nowStr(),
+    period_id: periodId
+  };
+
+  repoAppendRow(SHEETS.LEAVE, record);
+  repoAppendAuditLog(actor || 'ADMIN', 'ADMIN_CREATE_LEAVE', SHEETS.LEAVE, record.request_id, null, record, 'แอดมินเพิ่มใบลาย้อนหลังจาก Dashboard');
+  safeRecomputeEmployeeDates(emp.employee_id, startDate, endDate);
+  return record;
+}
