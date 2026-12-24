@@ -1176,6 +1176,71 @@
           })[fn](SECRET, ...args);
       });
     }
+    function callSilent(fn, ...args) {
+      return new Promise((resolve, reject) => {
+        google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler(reject)[fn](SECRET, ...args);
+      });
+    }
+
+    let INIT_CACHE = null;
+    let _bgSyncTimer = null;
+    let _bgSyncSeq = 0;
+    function snapshotInit() {
+      if (!INIT_CACHE) return null;
+      return JSON.parse(JSON.stringify({
+        overview: INIT_CACHE.overview,
+        pendingVacations: INIT_CACHE.pendingVacations,
+        pendingOTs: INIT_CACHE.pendingOTs,
+        unackLeaves: INIT_CACHE.unackLeaves,
+        processedLeaves: INIT_CACHE.processedLeaves,
+        processedOTs: INIT_CACHE.processedOTs,
+        pendingMissedScans: INIT_CACHE.pendingMissedScans
+      }));
+    }
+    function restoreInit(snap) {
+      if (!INIT_CACHE || !snap) return;
+      Object.assign(INIT_CACHE, snap);
+      refreshInitFromCache();
+    }
+    function refreshInitFromCache() {
+      if (!INIT_CACHE) return;
+      if (INIT_CACHE.overview && INIT_CACHE.overview.stats) {
+        INIT_CACHE.overview.stats.exceptionCount = (INIT_CACHE.overview.exceptions || []).length;
+      }
+      renderOverview(INIT_CACHE.overview);
+      renderPending(
+        INIT_CACHE.pendingVacations,
+        INIT_CACHE.pendingOTs,
+        INIT_CACHE.unackLeaves,
+        INIT_CACHE.processedLeaves,
+        INIT_CACHE.processedOTs,
+        INIT_CACHE.pendingMissedScans
+      );
+      updateChecklist(INIT_CACHE);
+    }
+    function scheduleBgRefresh(delayMs = 1200) {
+      if (_bgSyncTimer) clearTimeout(_bgSyncTimer);
+      const mySeq = ++_bgSyncSeq;
+      _bgSyncTimer = setTimeout(async () => {
+        try {
+          const ym = $('monthPicker').value;
+          const res = await callSilent('adminGetInitData', ym);
+          if (mySeq !== _bgSyncSeq) return;
+          INIT_CACHE = res;
+          STATE.employees = res.employees;
+          STATE.period = res.period;
+          STATE.locked = String(res.period.status).toLowerCase() === 'locked';
+          refreshInitFromCache();
+          if (STATE.currentTab === 'matrix') {
+            callSilent('adminGetMonthMatrix', ym).then(mx => { if (mySeq === _bgSyncSeq) renderMatrix(mx); }).catch(() => {});
+          } else if (STATE.currentTab === 'person' && $('empSelect').value) {
+            callSilent('adminGetIndividualTimesheet', $('empSelect').value, ym).then(p => { if (mySeq === _bgSyncSeq) renderPerson(p); }).catch(() => {});
+          }
+        } catch (_) {}
+      }, delayMs);
+    }
     function toast(msg, type = '', action = null) {
       const el = document.createElement('div');
       el.className = 'toast ' + type;
@@ -1259,6 +1324,7 @@
     async function loadInit(fromLogin) {
       try {
         const res = await call('adminGetInitData', $('monthPicker').value);
+        INIT_CACHE = res;
         sessionStorage.setItem('hs_admin', SECRET);
         $('loginView').classList.add('hidden');
         $('appView').classList.remove('hidden');
@@ -1744,11 +1810,21 @@
     function openPerson(empId) { $('empSelect').value = empId; switchTab('person'); }
 
     async function resolveExc(kind, targetId, workDate, empId) {
+      const snap = snapshotInit();
+      if (INIT_CACHE && INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
+        INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r =>
+          !(r.kind === kind && String(r.targetId || '') === String(targetId || '') && String(r.work_date || '') === String(workDate || '') && String(r.employee_id || '') === String(empId || ''))
+        );
+        refreshInitFromCache();
+      }
+      toast('ปิดเคสเรียบร้อยแล้ว (บันทึกใน Audit Log)', 'success');
       try {
-        await call('adminResolveException', kind, targetId, workDate, empId);
-        toast('ปิดเคสเรียบร้อยแล้ว (บันทึกใน Audit Log)', 'success');
-        loadInit();
-      } catch (err) { toast(err.message, 'error'); }
+        await callSilent('adminResolveException', kind, targetId, workDate, empId);
+        scheduleBgRefresh();
+      } catch (err) {
+        restoreInit(snap);
+        toast(err.message, 'error');
+      }
     }
 
     function renderEmpSelect() {
@@ -2130,22 +2206,34 @@
         const mode = $('alMode').value;
         const sd = $('alStart').value;
         const ed = mode === 'HOURS' ? sd : ($('alEnd').value || sd);
+        const empId = $('alEmp').value;
         if (!sd) { toast('กรุณาเลือกวันที่ครับ', 'error'); return; }
+        const payload = {
+          employee_id: empId,
+          leave_type: $('alType').value,
+          start_date: sd,
+          end_date: ed,
+          duration_mode: mode,
+          hours: Number($('alHours').value) || 4,
+          grant_benefit: $('alGrant').checked,
+          reason: $('alReason').value.trim()
+        };
+        const snap = snapshotInit();
+        root.innerHTML = '';
+        if (INIT_CACHE && INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
+          INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r =>
+            !(String(r.employee_id) === String(empId) && String(r.work_date) >= sd && String(r.work_date) <= ed)
+          );
+          refreshInitFromCache();
+        }
+        toast('บันทึกใบลาและคำนวณชั่วโมงทำงานใหม่เรียบร้อยแล้ว', 'success');
         try {
-          await call('adminCreateLeave', {
-            employee_id: $('alEmp').value,
-            leave_type: $('alType').value,
-            start_date: sd,
-            end_date: ed,
-            duration_mode: mode,
-            hours: Number($('alHours').value) || 4,
-            grant_benefit: $('alGrant').checked,
-            reason: $('alReason').value.trim()
-          });
-          root.innerHTML = '';
-          toast('บันทึกใบลาและคำนวณชั่วโมงทำงานใหม่เรียบร้อยแล้ว', 'success');
-          loadInit();
-        } catch (err) { toast(err.message, 'error'); }
+          await callSilent('adminCreateLeave', payload);
+          scheduleBgRefresh();
+        } catch (err) {
+          restoreInit(snap);
+          toast(err.message, 'error');
+        }
       };
     }
 
@@ -2187,12 +2275,33 @@
         const reason = $('cReason').value.trim();
         if (!reason) { toast('กรุณาระบุเหตุผล / หมายเหตุก่อนบันทึกครับ', 'error'); $('cReason').focus(); return; }
         const finalNote = $('cOffsite').checked ? ('[นอกสถานที่] ' + reason) : reason;
+        const inVal = $('cIn').value;
+        const outVal = $('cOut').value;
+        const snap = snapshotInit();
+        root.innerHTML = '';
+        if (INIT_CACHE && INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
+          INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r =>
+            !(String(r.employee_id) === String(empId) && String(r.work_date) === String(workDate) && ['MISSED_SCAN', 'INCOMPLETE_SCAN', 'MISSED_SCAN_REPORT', 'ABSENT', 'LATE'].includes(r.code))
+          );
+          refreshInitFromCache();
+        }
+        if (PERSON_DATA && PERSON_DATA.employee && String(PERSON_DATA.employee.employee_id) === String(empId) && Array.isArray(PERSON_DATA.days)) {
+          const dayObj = PERSON_DATA.days.find(d => d.work_date === workDate);
+          if (dayObj) {
+            if (inVal) dayObj.first_in = inVal;
+            if (outVal) dayObj.last_out = outVal;
+            dayObj.status = 'EDITED';
+            renderPerson(PERSON_DATA);
+          }
+        }
+        toast('บันทึกการแก้ไขเวลาและ Audit Log เรียบร้อย', 'success');
         try {
-          await call('adminCorrectAttendance', workDate, empId, $('cIn').value, $('cOut').value, finalNote, reason);
-          root.innerHTML = '';
-          toast('บันทึกการแก้ไขเวลาและ Audit Log เรียบร้อย', 'success');
-          loadInit();
-        } catch (err) { toast(err.message, 'error'); }
+          await callSilent('adminCorrectAttendance', workDate, empId, inVal, outVal, finalNote, reason);
+          scheduleBgRefresh();
+        } catch (err) {
+          restoreInit(snap);
+          toast(err.message, 'error');
+        }
       };
     }
 
@@ -2318,12 +2427,28 @@
           approved_end: $('otAppEnd').value,
           skip_scan_cap: $('otOffsiteCheck').checked
         };
+        const snap = snapshotInit();
+        root.innerHTML = '';
+        if (INIT_CACHE) {
+          const idx = (INIT_CACHE.pendingOTs || []).findIndex(o => String(o.ot_id || o.id) === String(id));
+          if (idx >= 0) {
+            const item = Object.assign({}, INIT_CACHE.pendingOTs[idx], { status: 'APPROVED', skip_scan_cap: opts.skip_scan_cap });
+            INIT_CACHE.pendingOTs.splice(idx, 1);
+            INIT_CACHE.processedOTs = [item, ...(INIT_CACHE.processedOTs || [])];
+          }
+          if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
+            INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => !(r.code === 'PENDING_OT' && String(r.targetId || '') === String(id)));
+          }
+          refreshInitFromCache();
+        }
+        toast('อนุมัติโอทีและคำนวณข้อมูลใหม่เรียบร้อย', 'success');
         try {
-          await call('adminDecideItem', 'OT', id, true, '', opts);
-          root.innerHTML = '';
-          toast('อนุมัติโอทีและคำนวณข้อมูลใหม่เรียบร้อย', 'success');
-          loadInit();
-        } catch (err) { toast(err.message, 'error'); }
+          await callSilent('adminDecideItem', 'OT', id, true, '', opts);
+          scheduleBgRefresh();
+        } catch (err) {
+          restoreInit(snap);
+          toast(err.message, 'error');
+        }
       };
     }
 
@@ -2362,11 +2487,22 @@
         confirmText: '✅ อนุมัติเลย'
       });
       if (!ok) return;
+      const snap = snapshotInit();
+      if (INIT_CACHE) {
+        INIT_CACHE.pendingMissedScans = (INIT_CACHE.pendingMissedScans || []).filter(m => String(m.report_id) !== String(reportId));
+        if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
+          INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => String(r.targetId || '') !== String(reportId));
+        }
+        refreshInitFromCache();
+      }
+      toast('อนุมัติแจ้งลืมสแกนและปรับเวลาเรียบร้อยแล้ว', 'success');
       try {
-        await call('adminApproveMissedScan', reportId, propIn, propOut, isOffsite);
-        toast('อนุมัติแจ้งลืมสแกนและปรับเวลาเรียบร้อยแล้ว', 'success');
-        loadInit();
-      } catch (err) { toast(err.message, 'error'); }
+        await callSilent('adminApproveMissedScan', reportId, propIn, propOut, isOffsite);
+        scheduleBgRefresh();
+      } catch (err) {
+        restoreInit(snap);
+        toast(err.message, 'error');
+      }
     }
 
     async function rejectMissedScan(reportId) {
@@ -2379,11 +2515,22 @@
         inputPlaceholder: 'เช่น ไม่พบหลักฐานการมาทำงานในวันดังกล่าว...'
       });
       if (reason === null) return;
+      const snap = snapshotInit();
+      if (INIT_CACHE) {
+        INIT_CACHE.pendingMissedScans = (INIT_CACHE.pendingMissedScans || []).filter(m => String(m.report_id) !== String(reportId));
+        if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
+          INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => String(r.targetId || '') !== String(reportId));
+        }
+        refreshInitFromCache();
+      }
+      toast('บันทึกไม่อนุมัติเรียบร้อยแล้ว', 'info');
       try {
-        await call('adminRejectMissedScan', reportId, reason.trim());
-        toast('บันทึกไม่อนุมัติเรียบร้อยแล้ว', 'info');
-        loadInit();
-      } catch (err) { toast(err.message, 'error'); }
+        await callSilent('adminRejectMissedScan', reportId, reason.trim());
+        scheduleBgRefresh();
+      } catch (err) {
+        restoreInit(snap);
+        toast(err.message, 'error');
+      }
     }
 
     function renderPending(vacs, ots, unacks, processedLeaves, processedOTs, missedScans) {
@@ -2423,11 +2570,23 @@
         inputPlaceholder: 'ระบุเหตุผลในการยกเลิก (ไม่บังคับ)...'
       });
       if (reason === null) return;
+      const snap = snapshotInit();
+      if (INIT_CACHE) {
+        if (kind === 'OT') {
+          INIT_CACHE.processedOTs = (INIT_CACHE.processedOTs || []).filter(o => String(o.ot_id || o.id) !== String(requestId));
+        } else {
+          INIT_CACHE.processedLeaves = (INIT_CACHE.processedLeaves || []).filter(l => String(l.leave_id || l.id) !== String(requestId));
+        }
+        refreshInitFromCache();
+      }
+      toast('ยกเลิกรายการ คืนสิทธิ์ และคำนวณวันนั้นใหม่เรียบร้อยแล้ว', 'success');
       try {
-        await call(kind === 'OT' ? 'adminCancelOT' : 'adminCancelLeave', requestId, reason.trim());
-        toast('ยกเลิกรายการ คืนสิทธิ์ และคำนวณวันนั้นใหม่เรียบร้อยแล้ว', 'success');
-        loadInit();
-      } catch (err) { toast(err.message, 'error'); }
+        await callSilent(kind === 'OT' ? 'adminCancelOT' : 'adminCancelLeave', requestId, reason.trim());
+        scheduleBgRefresh();
+      } catch (err) {
+        restoreInit(snap);
+        toast(err.message, 'error');
+      }
     }
 
     // สรุปความพร้อมก่อนปิดงวด (ใช้ทั้งหน้าภาพรวมและตอนกดปิดงวด)
@@ -2467,13 +2626,60 @@
         reason = await modal({ title: 'ไม่อนุมัติรายการนี้', body: 'ระบุเหตุผลสั้นๆ เพื่อแจ้งพนักงานทาง LINE', input: true, confirmText: 'ยืนยันไม่อนุมัติ', confirmClass: 'btn-danger' });
         if (reason === null) return;
       }
-      try { await call('adminDecideItem', type, id, approved, reason); toast('บันทึกเรียบร้อยแล้ว', 'success'); loadInit(); }
-      catch (err) { toast(err.message, 'error'); }
+      const snap = snapshotInit();
+      if (INIT_CACHE) {
+        if (type === 'LEAVE') {
+          const idx = (INIT_CACHE.pendingVacations || []).findIndex(l => String(l.leave_id || l.id) === String(id));
+          if (idx >= 0) {
+            const item = Object.assign({}, INIT_CACHE.pendingVacations[idx], { status: approved ? 'APPROVED' : 'REJECTED' });
+            INIT_CACHE.pendingVacations.splice(idx, 1);
+            INIT_CACHE.processedLeaves = [item, ...(INIT_CACHE.processedLeaves || [])];
+          }
+          if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
+            INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => !(r.code === 'PENDING_VACATION' && String(r.targetId || '') === String(id)));
+          }
+        } else if (type === 'OT') {
+          const idx = (INIT_CACHE.pendingOTs || []).findIndex(o => String(o.ot_id || o.id) === String(id));
+          if (idx >= 0) {
+            const item = Object.assign({}, INIT_CACHE.pendingOTs[idx], { status: approved ? 'APPROVED' : 'REJECTED' });
+            INIT_CACHE.pendingOTs.splice(idx, 1);
+            INIT_CACHE.processedOTs = [item, ...(INIT_CACHE.processedOTs || [])];
+          }
+          if (INIT_CACHE.overview && Array.isArray(INIT_CACHE.overview.exceptions)) {
+            INIT_CACHE.overview.exceptions = INIT_CACHE.overview.exceptions.filter(r => !(r.code === 'PENDING_OT' && String(r.targetId || '') === String(id)));
+          }
+        }
+        refreshInitFromCache();
+      }
+      toast('บันทึกเรียบร้อยแล้ว', 'success');
+      try {
+        await callSilent('adminDecideItem', type, id, approved, reason);
+        scheduleBgRefresh();
+      } catch (err) {
+        restoreInit(snap);
+        toast(err.message, 'error');
+      }
     }
 
     async function ackLeave(id) {
-      try { await call('adminAcknowledgeLeave', id); toast('กดรับทราบเรียบร้อยแล้ว', 'success'); loadInit(); }
-      catch (err) { toast(err.message, 'error'); }
+      const snap = snapshotInit();
+      if (INIT_CACHE) {
+        const idx = (INIT_CACHE.unackLeaves || []).findIndex(l => String(l.leave_id || l.id) === String(id));
+        if (idx >= 0) {
+          const item = Object.assign({}, INIT_CACHE.unackLeaves[idx], { acknowledged: true, status: 'ACKNOWLEDGED' });
+          INIT_CACHE.unackLeaves.splice(idx, 1);
+          INIT_CACHE.processedLeaves = [item, ...(INIT_CACHE.processedLeaves || [])];
+        }
+        refreshInitFromCache();
+      }
+      toast('กดรับทราบเรียบร้อยแล้ว', 'success');
+      try {
+        await callSilent('adminAcknowledgeLeave', id);
+        scheduleBgRefresh();
+      } catch (err) {
+        restoreInit(snap);
+        toast(err.message, 'error');
+      }
     }
 
     async function decideSick(id, allowBenefit) {
@@ -2482,8 +2688,24 @@
         note = await modal({ title: 'รับทราบการลา (ไม่อนุมัติการใช้สิทธิ์)', body: 'ระบุหมายเหตุสั้นๆ เพื่อแจ้งพนักงานทาง LINE (เช่น เกินสิทธิ์ไม่มีใบรับรองแพทย์)', input: true, confirmText: 'ยืนยัน (ไม่อนุมัติใช้สิทธิ์)', confirmClass: 'btn-danger' });
         if (note === null) return;
       }
-      try { await call('adminDecideSickLeave', id, allowBenefit, note); toast('บันทึกผลการพิจารณาใบลาป่วยเรียบร้อย', 'success'); loadInit(); }
-      catch (err) { toast(err.message, 'error'); }
+      const snap = snapshotInit();
+      if (INIT_CACHE) {
+        const idx = (INIT_CACHE.unackLeaves || []).findIndex(l => String(l.leave_id || l.id) === String(id));
+        if (idx >= 0) {
+          const item = Object.assign({}, INIT_CACHE.unackLeaves[idx], { status: allowBenefit ? 'APPROVED' : 'REJECTED', benefit_granted: allowBenefit });
+          INIT_CACHE.unackLeaves.splice(idx, 1);
+          INIT_CACHE.processedLeaves = [item, ...(INIT_CACHE.processedLeaves || [])];
+        }
+        refreshInitFromCache();
+      }
+      toast('บันทึกผลการพิจารณาใบลาป่วยเรียบร้อย', 'success');
+      try {
+        await callSilent('adminDecideSickLeave', id, allowBenefit, note);
+        scheduleBgRefresh();
+      } catch (err) {
+        restoreInit(snap);
+        toast(err.message, 'error');
+      }
     }
 
     async function viewAttachment(fileId) {
